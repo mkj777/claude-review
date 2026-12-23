@@ -23,20 +23,21 @@ callers() {
   node connect.mjs print | box "$ACTIONLINT" -color - \
     && node connect.mjs print --by-label --check $'pnpm lint\npnpm test' --tests-on windows-latest | box "$ACTIONLINT" -color -
 }
-# This test creates file names that Windows does not allow, so there it runs in a container.
-fixer() {
+# On Windows these run in a container: the fixer's create file names that it does not allow, and the merge's start many processes, which is slow there.
+linux() {
   case "$(uname -s)" in
     MINGW* | MSYS*)
       docker build -q -t claude-review-check - <<< $'FROM ubuntu:24.04\nRUN apt-get update && apt-get install -y --no-install-recommends git jq' > /dev/null \
-        && box claude-review-check bash .github/scripts/fixer.test.sh ;;
-    *) bash .github/scripts/fixer.test.sh ;;
+        && box claude-review-check bash "$1" ;;
+    *) bash "$1" ;;
   esac
 }
 part "actionlint" box "$ACTIONLINT" -color
 part "shellcheck" box --entrypoint shellcheck "$ACTIONLINT" -S warning -x -P .github/scripts scripts/check.sh .github/scripts/!(*.test).sh
 part "files of connect.mjs" callers
 part "review scripts" bash .github/scripts/review.test.sh
-part "fixer scripts" fixer
+part "merge script" linux .github/scripts/merge.test.sh
+part "fixer scripts" linux .github/scripts/fixer.test.sh
 
 failed=()
 for i in "${!names[@]}"; do

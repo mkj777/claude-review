@@ -17,33 +17,47 @@ case "$*" in
   *"/permission "*) [ -n "${STUB_PERMISSION:-}" ] && echo "$STUB_PERMISSION" ;;
   *"/reviews --input"*) cat > "$STUB_DIR/published"; echo https://example.com/review ;;
   *"/reviews "*) [ "${STUB_REVIEWS:-}" != error ] || exit 1; printf '%s' "${STUB_REVIEWS:-}" ;;
+  *"/pulls/7 --jq .state"*) printf '%b\n' "${STUB_NOW-open}" ;;
   *"/pulls/7 "*) echo "${STUB_HEAD-0123456789abcdef0123456789abcdef01234567}" ;;
 esac
 STUB
 chmod +x "$T/bin/gh"
-export PATH="$T/bin:$PATH" STUB_DIR="$T" GITHUB_REPOSITORY=o/r PR=7 LABEL=review-again GITHUB_STEP_SUMMARY="$T/summary" RUN_URL=https://example.com/run
+export PATH="$T/bin:$PATH" STUB_DIR="$T" GITHUB_REPOSITORY=o/r PR=7 LABEL=review-again MERGE_LABEL=auto-merge SEEN=5555555555555555555555555555555555555555 GITHUB_STEP_SUMMARY="$T/summary" RUN_URL=https://example.com/run
 
-start() { rm -f "$T/calls"; out=$(MANUAL=$1 ACTOR=someone HAS_TOKEN="${HAS_TOKEN-true}" HAS_FIXER=true bash "$here/review-start.sh" 2> "$T/err"); }
+start() { rm -f "$T/calls"; out=$(SET=$1 ACTOR=someone HAS_TOKEN="${HAS_TOKEN-true}" HAS_FIXER=true bash "$here/review-start.sh" 2> "$T/err"); }
 runs() { grep -qx run=true <<< "$out"; }
 
-start false
+start ""
 check "the first review runs by itself, on the current head" 'runs && grep -qx head=0123456789abcdef0123456789abcdef01234567 <<< "$out" && grep -qx fixer=true <<< "$out"'
-STUB_REVIEWS=123 start false
+STUB_REVIEWS=123 start ""
 check "a reviewed pull request gets no second review by itself" '[ "$out" = run=false ]'
-STUB_REVIEWS=error start false
+STUB_REVIEWS=error start ""
 check "if the earlier reviews are unknown, none starts" '! runs'
-STUB_REVIEWS=123 STUB_PERMISSION=admin start true
+STUB_REVIEWS=123 STUB_PERMISSION=admin start review-again
 check "the label starts one on a reviewed pull request" runs
 check "the label is taken off again" 'grep -q "DELETE repos/o/r/issues/7/labels/review-again" "$T/calls"'
-STUB_LABEL=1 STUB_PERMISSION=write start true
+STUB_LABEL=1 STUB_PERMISSION=write start review-again
 check "a label that stays does not stop the review" 'runs && grep -q "could not be removed" "$T/err"'
 for permission in read none ""; do
-  STUB_PERMISSION=$permission start true
+  STUB_PERMISSION=$permission start review-again
   check "the label of someone with the permission '$permission' starts none" '[ "$out" = run=false ]'
 done
-HAS_TOKEN=false start false
+STUB_REVIEWS=123 STUB_NOW='open\nauto-merge' start ""
+check "ready again with the label for the merge: no second review, but the merge of what the user saw" '[ "$out" = "$(printf "merge=true\nhead=$SEEN\nrun=false")" ]'
+STUB_REVIEWS=123 STUB_NOW='open\nauto-merge' STUB_PERMISSION=admin start auto-merge
+check "the label for the merge after the review: only the merge is left" '[ "$out" = "$(printf "merge=true\nhead=$SEEN\nrun=false")" ]'
+STUB_NOW='open\nauto-merge' STUB_PERMISSION=admin start auto-merge
+check "the label for the merge without a review starts one" 'runs && ! grep -q merge= <<< "$out"'
+check "the label for the merge stays on" '! grep -q DELETE "$T/calls"'
+STUB_REVIEWS=123 STUB_NOW='open\nauto-merge' STUB_PERMISSION=read start auto-merge
+check "the label for the merge of someone without write access does nothing" '[ "$out" = run=false ]'
+STUB_REVIEWS=123 STUB_NOW=open STUB_PERMISSION=admin start auto-merge
+check "the label for the merge was taken off while the run waited: nothing" '[ "$out" = run=false ]'
+STUB_REVIEWS=123 STUB_NOW='closed\nauto-merge' STUB_PERMISSION=admin start auto-merge
+check "the pull request was merged while the run waited: nothing" '[ "$out" = run=false ]'
+HAS_TOKEN=false start ""
 check "without the token none runs, and the reason is handed on" '[ "$out" = "$(printf "reason=no-token\nrun=false")" ]'
-STUB_HEAD=null start false
+STUB_HEAD=null start ""
 check "without a head commit none runs" '! runs'
 
 # comment LOG [RESULT]: the comment for a run that left these messages, through both scripts.

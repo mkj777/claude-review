@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs in the job `push`, on a fresh runner without the model, in a checkout of the reviewed commit.
 # Applies the fixer's patch, refuses it on anything doubtful, and only then commits and pushes it.
+# After a push it hands on the step outputs `pushed` (the commit) and `verdict` (of fixer-report.sh).
 # Env: PATCH LEFT RESULT OUTCOME, LEFT_FIRST (the first turn's LEFT if there was a second one), PASSED RAN (of fixer-test.sh for exactly this patch), TESTED_ON, SECRET FIXER BRANCH DEFAULT_BRANCH PR GITHUB_REPOSITORY; REMOTE_URL only in tests.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -11,7 +12,7 @@ say() {
   gh pr comment "$PR" -R "$GITHUB_REPOSITORY" --body "$1"
   printf '### Fixer\n\n%s\n' "$1" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 }
-report() { PUSHED="${1:-}" LEFT="$LEFT" OUTCOME="$OUTCOME" RESULT="$RESULT" bash "$here/fixer-report.sh"; }
+report() { PUSHED="${1:-}" LEFT="$LEFT" OUTCOME="$OUTCOME" RESULT="$RESULT" bash "$here/fixer-report.sh" "${2:-report}"; }
 ran() {
   if unsafe <<< "$RAN"; then echo "- The output is not shown, as it may contain a token."; else clean <<< "$RAN" | head -n 30 | sed 's/^/- /'; fi
 }
@@ -94,6 +95,7 @@ g -c user.name=claude-fixer -c user.email=noreply@anthropic.com commit -q -m "fi
 remote=${REMOTE_URL:-https://x-access-token:${FIXER}@github.com/${GITHUB_REPOSITORY}.git}
 # The output of a failed push may name the remote with the token in it, so it is only searched, never shown.
 if g push "$remote" "HEAD:refs/heads/$BRANCH" > "$tmp/push" 2>&1; then
+  printf 'pushed=%s\nverdict=%s\n' "$(g rev-parse HEAD)" "$(report "$tmp/all" verdict)" >> "${GITHUB_OUTPUT:-/dev/null}"
   say "The fixer pushed $(g rev-parse --short HEAD)."$'\n\n'"$(tests)"$'\n\n'"$(report "$tmp/all")"
 elif grep -qE 'non-fast-forward|fetch first' "$tmp/push"; then
   say "The fixer's commit could not be pushed (the branch moved). Nothing changed on the pull request."$'\n\n'"$(report)"

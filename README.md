@@ -1,14 +1,28 @@
 # claude-review
 
-Review und Fixer für Pull Requests, an einer Stelle für alle meine Repos. Modell, Effort, Prompt und Ablauf stehen nur hier. Was hier auf `main` liegt, gilt sofort in jedem Repo, das den Ablauf eingeschaltet hat. In allen anderen Repos passiert nichts.
+Review, Fixer und Auto-Merge für Pull Requests, an einer Stelle für alle meine Repos. Modell, Effort, Prompt und Ablauf stehen nur hier. Was hier auf `main` liegt, gilt sofort in jedem Repo, das den Ablauf eingeschaltet hat. In allen anderen Repos passiert nichts.
 
 ## Was passiert
 
 1. Ein PR geht auf „ready for review“, und Opus 5.6 prüft ihn genau einmal. Das Review kommentiert nur.
 2. Gibt es Funde, geht Sonnet 5.6 sie genau einmal an. Die Änderungen werden getestet, bevor sie im PR landen. Schlagen die Tests fehl, gibt es einen zweiten Versuch, danach bleibt der PR, wie er war.
 3. Ein Kommentar sagt, was geändert wurde und was offen ist.
+4. Trägt der PR das Label `auto-merge`, wird er danach gemerged. Ohne das Label merged ihn niemand.
 
-Ein weiteres Review startet nur das Label `review-again`, auch an einem Entwurf. Gemerged wird nie. PRs aus Forks und von Bots werden nicht geprüft.
+Ein weiteres Review startet nur das Label `review-again`, auch an einem Entwurf. PRs aus Forks und von Bots werden weder geprüft noch gemerged.
+
+## Einmal entscheiden: `auto-merge`
+
+Passt dir ein Entwurf, setzt du das Label `auto-merge` und drückst „Ready for review“. Die Reihenfolge ist egal, und das Label zählt auch, wenn es erst während des Reviews dazukommt. Gemerged wird, wenn
+
+- das Review keine Funde hat oder der Fixer alle behoben hat und
+- alle Checks auf dem letzten Commit grün sind, nicht nur die Pflicht-Checks.
+
+Ist der PR hinter `main` und das Repo verlangt den neuesten Stand, wird `main` vorher hereingeholt und noch einmal auf die Checks gewartet.
+
+**Nicht** gemerged wird, wenn ein Fund offen bleibt, der Fixer mehr geändert hat, als die Funde verlangen, das Review ausfällt, ein Check rot ist, es einen Konflikt gibt oder jemand dazwischen gepusht hat. Dann geht das Label ab, und ein Kommentar sagt, warum. Setzt du es danach noch einmal, gilt der PR so, wie er ist: Es wird nur noch auf grüne Checks gewartet. Fehlt ihm noch ein Review, kommt das zuerst.
+
+Label wegnehmen hält den Merge an, solange er wartet. Hat ein PR schon Konflikte, bevor er auf „ready“ geht, startet GitHub gar nichts; erst der Push, der sie löst, und das Label danach bringen ihn weiter.
 
 ## In einem Repo einschalten
 
@@ -16,11 +30,11 @@ Ein weiteres Review startet nur das Label `review-again`, auch an einem Entwurf.
 node connect.mjs on mkj777/REPO
 ```
 
-Das setzt die Tokens und das Label und öffnet einen Entwurf-PR mit einer kleinen Datei, `.github/workflows/claude-review.yml`. Nach dem Merge läuft es.
+Das setzt die Tokens und die beiden Labels und öffnet einen Entwurf-PR mit einer kleinen Datei, `.github/workflows/claude-review.yml`. Nach dem Merge läuft es.
 
 | Option | Wofür |
 |---|---|
-| `--by-label` | Kein Review von selbst, nur auf das Label `review-again` hin |
+| `--by-label` | Kein Review von selbst, nur auf das Label `review-again` oder `auto-merge` hin. Hier zuerst „ready“, dann das Label |
 | `--check "pnpm test"` | Was vor dem Push des Fixers bestehen muss, wenn es kein `scripts/check.sh` gibt |
 | `--tests-on windows-latest` | Wo das läuft, sonst Linux |
 
@@ -44,11 +58,11 @@ node connect.mjs tokens
 Er fragt nach beiden und sagt, woher sie kommen:
 
 - `CLAUDE_CODE_OAUTH_TOKEN` aus `claude setup-token`. Damit läuft das Modell.
-- `FIXER_TOKEN`, ein [Fine-grained Token](https://github.com/settings/personal-access-tokens/new?name=claude-review+fixer&expires_in=366&contents=write) mit „Contents: Read and write“ für „All repositories“. Damit pusht der Fixer, denn auf einen Push mit dem eingebauten Token startet GitHub keine CI. Ohne ihn läuft nur das Review.
+- `FIXER_TOKEN`, ein [Fine-grained Token](https://github.com/settings/personal-access-tokens/new?name=claude-review+fixer&expires_in=366&contents=write) mit „Contents: Read and write“ für „All repositories“. Damit pusht der Fixer und merged `auto-merge`, denn auf einen Push oder Merge mit dem eingebauten Token startet GitHub keine CI. Ohne ihn läuft nur das Review.
 
 Beide laufen nach einem Jahr ab. Dann steht es als Kommentar im PR, und derselbe Befehl erneuert sie überall.
 
-`FIXER_TOKEN` darf in jedes Repo schreiben. Das Modell bekommt ihn nie zu sehen: Es arbeitet auf einem eigenen Runner und gibt nur einen Patch weiter, den ein zweiter Job prüft und pusht. Der pusht nie auf den Standardbranch und nie auf geschützte Branches.
+`FIXER_TOKEN` darf in jedes Repo schreiben. Das Modell bekommt ihn nie zu sehen: Es arbeitet auf einem eigenen Runner und gibt nur einen Patch weiter, den ein zweiter Job prüft und pusht. Der pusht nie auf den Standardbranch und nie auf geschützte Branches. Auf den Standardbranch kommt nur etwas über einen PR mit `auto-merge`.
 
 ## Etwas ist kaputt
 

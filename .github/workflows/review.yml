@@ -1,6 +1,6 @@
 name: Review
 
-# The shared review: one review of a pull request, and one run of the fixer if it finds something.
+# The shared review: one review of a pull request, one run of the fixer if it finds something, and the merge if the user asked for it.
 # Every repository calls it from its own claude-review.yml, whose events decide when a review may start (README.md).
 on:
   workflow_call:
@@ -23,17 +23,16 @@ on:
       FIXER_TOKEN:
         required: false
 
-permissions:
-  contents: read
-  pull-requests: write
+# No `permissions` here: the jobs get what the caller grants. If one asked for more, a caller from before that would not start at all.
 
-# A run for another label gets its own group, as it would replace a review that waits in this one.
+# One after another, none is dropped: a label that is set during a review waits for its end.
 concurrency:
-  group: claude-review-${{ github.event.pull_request.number }}${{ github.event.action == 'labeled' && github.event.label.name != 'review-again' && format('-{0}', github.run_id) || '' }}
-  cancel-in-progress: false
+  group: claude-review-${{ github.event.pull_request.number }}
+  queue: max
 
 env:
   LABEL: review-again
+  MERGE_LABEL: auto-merge
 
 jobs:
   # Runs no model, so it may see whether FIXER_TOKEN is set.
@@ -43,7 +42,7 @@ jobs:
       && github.event.pull_request.head.repo.full_name == github.repository
       && github.event.pull_request.user.type != 'Bot'
       && (github.event.action == 'labeled' && github.event.label.name == 'review-again'
-        || github.event.action != 'labeled' && !github.event.pull_request.draft)
+        || (github.event.action != 'labeled' || github.event.label.name == 'auto-merge') && !github.event.pull_request.draft)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -51,6 +50,7 @@ jobs:
       head: ${{ steps.start.outputs.head }}
       fixer: ${{ steps.start.outputs.fixer }}
       reason: ${{ steps.start.outputs.reason }}
+      merge: ${{ steps.start.outputs.merge }}
     steps:
       # The scripts of this workflow, from the same commit as the workflow itself.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -65,7 +65,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR: ${{ github.event.pull_request.number }}
-          MANUAL: ${{ github.event.action == 'labeled' }}
+          SET: ${{ github.event.action == 'labeled' && github.event.label.name || '' }}
+          SEEN: ${{ github.event.pull_request.head.sha }}
           ACTOR: ${{ github.event.sender.login }}
           HAS_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
           HAS_FIXER: ${{ secrets.FIXER_TOKEN != '' }}
@@ -274,6 +275,9 @@ jobs:
     if: "!cancelled() && needs.fix.result != 'skipped'"
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      pushed: ${{ steps.push.outputs.pushed }}
+      verdict: ${{ steps.push.outputs.verdict }}
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       PR: ${{ github.event.pull_request.number }}
@@ -296,6 +300,7 @@ jobs:
           persist-credentials: false
 
       - name: Push and report
+        id: push
         env:
           GIT_CONFIG_GLOBAL: /dev/null
           GIT_CONFIG_NOSYSTEM: "1"
@@ -313,3 +318,38 @@ jobs:
           GH_CONFIG_DIR=$(mktemp -d)
           export GH_CONFIG_DIR
           bash "$RUNNER_TEMP/scripts/fixer-push.sh"
+
+  # Runs after a cancelled review too: the label must not stay, or a run that waits for this one would merge without it.
+  merge:
+    needs: [start, review, publish, push]
+    if: always() && (needs.start.outputs.run == 'true' || needs.start.outputs.merge == 'true' || needs.start.outputs.reason != '')
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      PR: ${{ github.event.pull_request.number }}
+    steps:
+      # The scripts of this workflow, from the same commit as the workflow itself.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .shared
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - name: Merge if the label is set
+        env:
+          FIXER: ${{ secrets.FIXER_TOKEN }}
+          HAS_FIXER: ${{ needs.start.outputs.fixer }}
+          MERGE: ${{ needs.start.outputs.merge }}
+          HEAD: ${{ needs.start.outputs.head }}
+          REVIEW: ${{ needs.review.result }}
+          PUBLISH: ${{ needs.publish.result }}
+          COUNT: ${{ needs.publish.outputs.count }}
+          PUSH: ${{ needs.push.result }}
+          PUSHED: ${{ needs.push.outputs.pushed }}
+          VERDICT: ${{ needs.push.outputs.verdict }}
+        run: bash .shared/.github/scripts/merge.sh
+      - name: Cancelled while waiting
+        if: cancelled()
+        run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/$MERGE_LABEL" || true
