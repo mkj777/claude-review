@@ -22,7 +22,7 @@ Ist der PR hinter `main` und das Repo verlangt den neuesten Stand, wird `main` v
 
 **Nicht** gemerged wird, wenn ein Fund offen bleibt, der Fixer mehr geändert hat, als die Funde verlangen, das Review ausfällt, ein Check rot ist, es einen Konflikt gibt oder jemand dazwischen gepusht hat. Dann geht das Label ab, und ein Kommentar sagt, warum. Setzt du es danach noch einmal, gilt der PR so, wie er ist: Es wird nur noch auf grüne Checks gewartet. Fehlt ihm noch ein Review, kommt das zuerst.
 
-Ein Check zählt erst als rot, wenn auf dem Commit nichts mehr läuft. Bricht ein neuer CI-Lauf den alten ab, wartet der Merge also auf den neuen.
+Entschieden wird erst, wenn auf dem Commit eine Minute lang kein Check mehr läuft. Bricht ein neuer CI-Lauf den alten ab, wartet der Merge also auf den neuen.
 
 Label wegnehmen hält den Merge an, solange er wartet. Hat ein PR schon Konflikte, bevor er auf „ready“ geht, startet GitHub gar nichts; erst der Push, der sie löst, und das Label danach bringen ihn weiter.
 

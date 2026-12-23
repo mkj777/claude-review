@@ -113,6 +113,9 @@ fresh; {
 check "a new run cancelled the one before: its checks are waited for" 'merged "$a"'
 fresh; { runs "$(job one completed failure 1)" "$(job two in_progress "" 2)"; runs "$(job one completed failure 1)" "$(job two completed failure 2)"; } > "$T/runs"; merge
 check "a red check while others still run: not merged once they are done, and all red ones are named" 'untouched && stopped "- one" && stopped "- two"'
+first=$(runs "$(job plan in_progress "" 1)") plan=$(job plan completed success 1)
+fresh; { for _ in {1..40}; do echo "$first"; done; runs "$plan"; runs "$plan" "$(job test in_progress "" 2)"; runs "$plan" "$(job test completed failure 2)"; } > "$T/runs"; merge SETTLE=2 NAP=0.1
+check "a long first job is green before the next ones appear: not merged until they are done" 'untouched && stopped "- test"'
 fresh; runs "$(job rust completed cancelled 1)" > "$T/runs"; SECONDS=0; merge SETTLE=2
 check "cancelled and nothing new comes: not merged after a while" 'untouched && stopped "- rust" && [ "$SECONDS" -ge 1 ]'
 fresh; runs "$(job "review / start" completed failure)" "$(job check completed success)" > "$T/runs"; merge

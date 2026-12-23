@@ -92,14 +92,9 @@ while [ "$SECONDS" -lt "$end" ]; do
     continue
   fi
   if grep -q '^pending ' <<< "$state"; then busy=$SECONDS; sleep "$nap"; continue; fi
-  # A new run of the CI cancels the one before it, and its checks appear one after another. So red counts only once nothing has run for a while.
-  if grep -q '^red ' <<< "$state"; then
-    [ $((SECONDS - busy)) -lt "$settle" ] || stop "these checks are red on ${want:0:7}:"$'\n'"$(list red)"
-    sleep "$nap"
-    continue
-  fi
-  # For the same reason a commit is green only after a while.
-  if [ $((SECONDS - since)) -lt "$settle" ]; then sleep "$nap"; continue; fi
+  # The checks of a run appear one after another, and a new run cancels the one before it. So neither red nor green counts until nothing has run for a while.
+  if [ $((SECONDS - busy)) -lt "$settle" ]; then sleep "$nap"; continue; fi
+  ! grep -q '^red ' <<< "$state" || stop "these checks are red on ${want:0:7}:"$'\n'"$(list red)"
 
   if answer=$(write -X PUT "$api/pulls/$PR/merge" -f sha="$want" -f merge_method=merge); then
     leave "Merged at ${want:0:7}, with these checks green:"$'\n'"$(list green)"
