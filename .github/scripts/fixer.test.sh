@@ -370,7 +370,7 @@ check "no secret is inherited as a whole" '! grep -rq "secrets: inherit" "$workf
 
 check "the job push gets what the first turn left out" 'job review.yml push | has "LEFT_FIRST: .*needs\.repair\.result != .skipped. && needs\.fix\.outputs\.left "'
 # The scripts are not in the repository under review, and it must not be able to bring its own.
-for file in "review.yml start" "review.yml review" "review.yml publish" "review.yml report" "review.yml push" "fixer.yml fix" "fixer-test.yml test"; do
+for file in "review.yml start" "review.yml review" "review.yml report" "review.yml push" "fixer.yml fix" "fixer-test.yml test"; do
   # shellcheck disable=SC2086 # two arguments
   check "the job of $file takes the scripts from the commit of the workflow, before any other checkout" '[ "$(job $file | grep -A1 -m1 "repository:" | tr -s " \n" " ")" = " repository: \${{ job.workflow_repository }} ref: \${{ job.workflow_sha }} " ] && ! job $file | sed "/repository:/,\$d" | has "ref:" && ! job $file | has -E "bash( -p)? \"?(\.shared|\.github)/"'
 done

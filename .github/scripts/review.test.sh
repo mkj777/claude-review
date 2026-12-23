@@ -15,6 +15,7 @@ case "$*" in
   "pr comment"*) while [ $# -gt 0 ]; do [ "$1" = --body ] && printf '%s\n' "$2" > "$STUB_DIR/comment"; shift; done ;;
   *"/labels/"*) exit "${STUB_LABEL:-0}" ;;
   *"/permission "*) [ -n "${STUB_PERMISSION:-}" ] && echo "$STUB_PERMISSION" ;;
+  *"/reviews --input"*) cat > "$STUB_DIR/published"; echo https://example.com/review ;;
   *"/reviews "*) [ "${STUB_REVIEWS:-}" != error ] || exit 1; printf '%s' "${STUB_REVIEWS:-}" ;;
   *"/pulls/7 "*) echo "${STUB_HEAD-0123456789abcdef0123456789abcdef01234567}" ;;
 esac
@@ -91,6 +92,21 @@ REASON=no-token RESULT=skipped bash "$here/review-report.sh"
 check "no token" 'says "CLAUDE_CODE_OAUTH_TOKEN is not set" && says "claude-review#tokens"'
 REASON='' RESULT=success bash "$here/review-report.sh"
 check "a review with findings and no fixer" 'says "No fixer ran"'
+
+# publish RESULT: runs the step that publishes what the model returned.
+awk '/^      - name: Publish result$/ { step = 1 } step && on { if (!/^          /&& NF) exit; sub(/^          /, ""); print } step && /^        run: \|$/ { on = 1 }' "$here/../workflows/review.yml" > "$T/publish-step"
+publish() {
+  rm -f "$T/published" "$T/output"
+  RESULT=$1 SECRET=oauth-secret-1234 HEAD=abc RUNNER_TEMP="$T" GITHUB_OUTPUT="$T/output" bash -e "$T/publish-step" > "$T/log" 2>&1
+}
+result() { jq -nc --arg body "$1" '{summary: "1 finding", findings: [{path: "a.ts", line: 3, body: $body}]}'; }
+check "a result is published, with its marker and count" 'publish "$(result "wrong <!-- x --> @someone")" && grep -qx count=1 "$T/output" && grep -qF "<!-- claude-review -->" "$T/published" && ! grep -qF "@someone" "$T/published"'
+check "a finding that names the beginning of a token is published" 'publish "$(result "accepts any text after sk-ant- or github_pat_")" && [ -s "$T/published" ]'
+for token in oauth-secret-1234 sk-ant-oat01-abcdefghijklmnop ghs_abcdefghijklmnopqrst; do
+  check "a result with a token is not published: ${token:0:6}" '! publish "$(result "it is $token")" && grep -qx reason=token-in-result "$T/output" && [ ! -e "$T/published" ]'
+done
+check "no result: the reason is handed on" '! publish "" && grep -qx reason=no-result "$T/output"'
+check "an invalid result: the reason is handed on" '! publish "{\"summary\":1}" && grep -qx reason=invalid-result "$T/output"'
 
 echo
 if [ "$fails" -eq 0 ]; then echo "all review tests passed"; else echo "$fails review tests failed"; exit 1; fi

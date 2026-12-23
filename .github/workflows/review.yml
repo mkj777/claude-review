@@ -140,15 +140,6 @@ jobs:
       count: ${{ steps.publish.outputs.count }}
       reason: ${{ steps.publish.outputs.reason }}
     steps:
-      # The scripts of this workflow, from the same commit as the workflow itself.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ job.workflow_repository }}
-          ref: ${{ job.workflow_sha }}
-          path: .shared
-          sparse-checkout: .github/scripts
-          persist-credentials: false
-      - run: mv .shared/.github/scripts "$RUNNER_TEMP/scripts"
       - name: Publish result
         id: publish
         env:
@@ -160,8 +151,8 @@ jobs:
         run: |
           stop() { echo "reason=$1" >> "$GITHUB_OUTPUT"; echo "::error title=claude-review::$2"; exit 1; }
           [ -n "$RESULT" ] || stop no-result "The review returned no result."
-          . "$RUNNER_TEMP/scripts/lib.sh"
-          if unsafe <<< "$RESULT"; then
+          # A finding may name the beginning of a token, so only a whole one counts.
+          if grep -qF -e "$SECRET" <<< "$RESULT" || grep -qE '(sk-ant-|gh[a-z]_|github_pat_)[A-Za-z0-9_-]{16}' <<< "$RESULT"; then
             stop token-in-result "The result contains a token and was not published."
           fi
           jq -e '(.summary | type == "string") and (.findings | all(.[]; (.path | type == "string") and (.body | type == "string")))' \
