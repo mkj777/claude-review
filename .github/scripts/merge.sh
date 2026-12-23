@@ -37,7 +37,7 @@ elif [ "${REVIEW:-}" != success ] || [ "${PUBLISH:-}" != success ]; then stop "t
 elif [ "${COUNT:-}" = 0 ]; then want=$HEAD
 elif [ "${HAS_FIXER:-}" != true ]; then stop "the review has findings, and there is no fixer here."
 elif [ "${PUSH:-}" = success ] && [ -n "${PUSHED:-}" ] && [ "${VERDICT:-}" = settled ]; then want=$PUSHED
-elif [ "${PUSH:-}" = success ] && [ -n "${PUSHED:-}" ] && [ "${VERDICT:-}" = beyond ]; then stop "the fixer changed more than the findings asked for. Its comment says what, under \"Beyond the findings\"."
+elif [ "${PUSH:-}" = success ] && [ -n "${PUSHED:-}" ] && [ "${VERDICT:-}" = beyond ]; then stop "there is something to look at first. The comment of the fixer names it under \"Look at this before the merge\"."
 else stop "findings of the review are open."
 fi
 [[ "$want" =~ ^[0-9a-f]{40}$ ]] || stop "the commit to merge is unknown."

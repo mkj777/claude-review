@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prints what the fixer reported, cleaned like every text of the model, checked against what was pushed.
-# With the argument `verdict` it prints one word instead: `open` (findings are left), `beyond` (none, but more changed than they asked for) or `settled`.
+# With the argument `verdict` it prints one word instead: `open` (findings are left), `beyond` (none, but the user should look at something first) or `settled`.
 # Env: RESULT OUTCOME, LEFT (the output `left` of fixer-patch.sh), PUSHED (a file with the pushed names, NUL-separated; none if nothing was pushed).
 set -uo pipefail
 . "$(dirname "$0")/lib.sh"
@@ -32,7 +32,7 @@ jq -r --arg mode "$mode" --arg root "${GITHUB_WORKSPACE:-}/" --argjson left "${L
   | (if $names == [] then [] else .beyond + (if $unnamed != [] then ["it also changed " + ($unnamed | join(", ") | .[0:300])] else [] end) end) as $beyond
   | if $mode == "verdict" then (if $open != [] or $done == [] then "open" elif $beyond != [] then "beyond" else "settled" end) else
     section("Changed:"; [$done[].text]),
-    section("Beyond the findings:"; $beyond),
+    section("Look at this before the merge:"; $beyond),
     section("Not pushed or only in part, the findings are open:"; [$lost[] | .text[0:300] + " ("
       + (if .files == [] then "names no file"
          else "not pushed: " + ([.missing[] | . as $f | $f + (if $blocked | index([$f]) then ", protected path" else "" end)] | join("; ") | .[0:180]) end) + ")"]),
