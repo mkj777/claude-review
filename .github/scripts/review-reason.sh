@@ -1,13 +1,9 @@
 #!/usr/bin/env bash
 # Runs in the job `review` when it failed and prints why as step outputs: `reason`, and for a full limit `limit` and `reset` if known.
-# Env: KNOWN (the reason if a later step already knows it), LOG (the messages claude-code-action wrote, a JSON array).
+# Env: LOG (the messages claude-code-action wrote, a JSON array).
 # Only fixed words and strictly matched times leave this script, never text of the model.
 set -uo pipefail
 
-if [ -n "${KNOWN:-}" ]; then
-  echo "reason=$KNOWN"
-  exit 0
-fi
 if [ ! -s "${LOG:-}" ]; then
   echo "reason=no-log"
   exit 0

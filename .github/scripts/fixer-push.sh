@@ -11,7 +11,7 @@ say() {
   gh pr comment "$PR" -R "$GITHUB_REPOSITORY" --body "$1"
   printf '### Fixer\n\n%s\n' "$1" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 }
-report() { PUSHED="${1:-}" LEFT="$LEFT" OUTCOME="$OUTCOME" RESULT="$RESULT" "$here/fixer-report.sh"; }
+report() { PUSHED="${1:-}" LEFT="$LEFT" OUTCOME="$OUTCOME" RESULT="$RESULT" bash "$here/fixer-report.sh"; }
 ran() {
   if unsafe <<< "$RAN"; then echo "- The output is not shown, as it may contain a token."; else clean <<< "$RAN" | head -n 30 | sed 's/^/- /'; fi
 }

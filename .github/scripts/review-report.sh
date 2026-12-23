@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs in the job `report`: comments on the pull request that the review, or the fixer after it, did not run, and why.
-# Env: RESULT (of the job `review`), REASON LIMIT RESET (of review-reason.sh), LABEL, PR, GITHUB_REPOSITORY, RUN_URL.
+# Env: RESULT (of the job `publish`, or `review` if that failed), REASON LIMIT RESET (of review-reason.sh or the job `publish`), LABEL, PR, GITHUB_REPOSITORY, RUN_URL.
 set -euo pipefail
 
 tokens=https://github.com/mkj777/claude-review#tokens
@@ -25,6 +25,7 @@ case "${REASON:-}" in
   api) why="the Claude API was overloaded or had an error." ;;
   turns) why="it reached its highest number of turns without a result." ;;
   no-log) why="Claude did not start or was stopped, for example by the time limit of the step. Whether the Claude limit is used up is not known." ;;
+  no-result) why="Claude returned no result." ;;
   invalid-result) why="its result was not valid." ;;
   token-in-result) why="its result contained a token and was not published." ;;
   publish-failed) why="GitHub did not take its result." ;;

@@ -49,7 +49,7 @@ check "without a head commit none runs" '! runs'
 comment() {
   printf '%s' "$1" > "$T/log"
   rm -f "$T/comment"
-  outputs=$(KNOWN="${KNOWN:-}" LOG="$T/log" bash "$here/review-reason.sh")
+  outputs=$(LOG="$T/log" bash "$here/review-reason.sh")
   get() { sed -n "s/^$1=//p" <<< "$outputs"; }
   RESULT="${2:-failure}" REASON=$(get reason) LIMIT=$(get limit) RESET=$(get reset) bash "$here/review-report.sh"
 }
@@ -83,8 +83,8 @@ comment ""
 check "no log: started or not is open" 'says "Claude did not start or was stopped"'
 comment "[]" cancelled
 check "a cancelled review" 'says "it was cancelled or ran out of time"'
-KNOWN=token-in-result comment "[]"
-check "a reason that is known already" 'says "contained a token"'
+REASON=token-in-result RESULT=failure bash "$here/review-report.sh"
+check "a result that is not published" 'says "contained a token"'
 REASON='' RESULT=skipped bash "$here/review-report.sh"
 check "the job before the review failed" 'says "a step before it failed"'
 REASON=no-token RESULT=skipped bash "$here/review-report.sh"

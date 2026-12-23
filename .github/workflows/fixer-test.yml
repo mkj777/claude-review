@@ -60,9 +60,9 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: .shared
-          sparse-checkout: scripts
+          sparse-checkout: .github/scripts
           persist-credentials: false
-      - run: mv .shared/scripts "$RUNNER_TEMP/scripts"
+      - run: mv .shared/.github/scripts "$RUNNER_TEMP/scripts"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

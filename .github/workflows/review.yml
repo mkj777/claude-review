@@ -58,9 +58,9 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: .shared
-          sparse-checkout: scripts
+          sparse-checkout: .github/scripts
           persist-credentials: false
-      - run: mv .shared/scripts "$RUNNER_TEMP/scripts"
+      - run: mv .shared/.github/scripts "$RUNNER_TEMP/scripts"
       - id: start
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -77,15 +77,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
-      findings: ${{ steps.publish.outputs.findings }}
-      count: ${{ steps.publish.outputs.count }}
+      result: ${{ steps.review.outputs.structured_output }}
       reason: ${{ steps.reason.outputs.reason }}
       limit: ${{ steps.reason.outputs.limit }}
       reset: ${{ steps.reason.outputs.reset }}
-    env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      PR: ${{ github.event.pull_request.number }}
-      HEAD: ${{ needs.start.outputs.head }}
     steps:
       # The scripts of this workflow, from the same commit as the workflow itself.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -93,9 +88,9 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: .shared
-          sparse-checkout: scripts
+          sparse-checkout: .github/scripts
           persist-credentials: false
-      - run: mv .shared/scripts "$RUNNER_TEMP/scripts"
+      - run: mv .shared/.github/scripts "$RUNNER_TEMP/scripts"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -106,6 +101,9 @@ jobs:
       - id: review
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         timeout-minutes: 25
+        # Keeps the credentials out of the environment of the commands the model starts.
+        env:
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
@@ -126,17 +124,47 @@ jobs:
             --effort high
             --max-turns 60
             --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*)"
+            --disallowedTools "Read(//proc/**)"
             --json-schema '{"type":"object","additionalProperties":false,"required":["summary","findings"],"properties":{"summary":{"type":"string"},"findings":{"type":"array","maxItems":20,"items":{"type":"object","additionalProperties":false,"required":["path","line","body"],"properties":{"path":{"type":"string"},"line":{"type":"integer","minimum":1},"body":{"type":"string"}}}}}}'
 
+      - name: Why it did not run through
+        id: reason
+        if: failure()
+        run: LOG="$RUNNER_TEMP/claude-execution-output.json" bash "$RUNNER_TEMP/scripts/review-reason.sh" >> "$GITHUB_OUTPUT"
+
+  # The model can write files on its runner and may have left something for later steps, so its result is published from a fresh one.
+  publish:
+    needs: [start, review]
+    if: needs.review.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      findings: ${{ steps.publish.outputs.findings }}
+      count: ${{ steps.publish.outputs.count }}
+      reason: ${{ steps.publish.outputs.reason }}
+    steps:
+      # The scripts of this workflow, from the same commit as the workflow itself.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .shared
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - run: mv .shared/.github/scripts "$RUNNER_TEMP/scripts"
       - name: Publish result
         id: publish
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD: ${{ needs.start.outputs.head }}
           SECRET: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          RESULT: ${{ steps.review.outputs.structured_output }}
+          RESULT: ${{ needs.review.outputs.result }}
         run: |
           stop() { echo "reason=$1" >> "$GITHUB_OUTPUT"; echo "::error title=claude-review::$2"; exit 1; }
-          [ -n "$RESULT" ] || stop unknown "The review returned no result."
-          if grep -qF -e "$SECRET" -e "sk-ant-" <<< "$RESULT"; then
+          [ -n "$RESULT" ] || stop no-result "The review returned no result."
+          . "$RUNNER_TEMP/scripts/lib.sh"
+          if unsafe <<< "$RESULT"; then
             stop token-in-result "The result contains a token and was not published."
           fi
           jq -e '(.summary | type == "string") and (.findings | all(.[]; (.path | type == "string") and (.body | type == "string")))' \
@@ -169,19 +197,13 @@ jobs:
               (.summary | clean), "", (.findings[] | "- `\(.path | clean):\(.line)` \(.body | clean)")' <<< "$RESULT"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Why it did not run through
-        id: reason
-        if: failure()
-        env:
-          KNOWN: ${{ steps.publish.outputs.reason }}
-        run: LOG="$RUNNER_TEMP/claude-execution-output.json" bash "$RUNNER_TEMP/scripts/review-reason.sh" >> "$GITHUB_OUTPUT"
-
   report:
-    needs: [start, review]
+    needs: [start, review, publish]
     if: >-
       always() && (needs.start.result == 'failure' || needs.start.outputs.reason != ''
       || needs.review.result == 'failure' || needs.review.result == 'cancelled'
-      || needs.review.outputs.count != '' && needs.review.outputs.count != '0' && needs.start.outputs.fixer != 'true')
+      || needs.publish.result == 'failure' || needs.publish.result == 'cancelled'
+      || needs.publish.outputs.count != '' && needs.publish.outputs.count != '0' && needs.start.outputs.fixer != 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -191,15 +213,15 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: .shared
-          sparse-checkout: scripts
+          sparse-checkout: .github/scripts
           persist-credentials: false
-      - run: mv .shared/scripts "$RUNNER_TEMP/scripts"
+      - run: mv .shared/.github/scripts "$RUNNER_TEMP/scripts"
       - name: Comment on the pull request
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR: ${{ github.event.pull_request.number }}
-          RESULT: ${{ needs.review.result }}
-          REASON: ${{ needs.start.outputs.reason || needs.review.outputs.reason }}
+          RESULT: ${{ needs.publish.result != 'skipped' && needs.publish.result || needs.review.result }}
+          REASON: ${{ needs.start.outputs.reason || needs.review.outputs.reason || needs.publish.outputs.reason }}
           LIMIT: ${{ needs.review.outputs.limit }}
           RESET: ${{ needs.review.outputs.reset }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -207,13 +229,13 @@ jobs:
 
   # The model never runs on a runner that holds FIXER_TOKEN: fixer.yml does not get it, and fixer-test.yml gets no secret at all.
   fix:
-    needs: [start, review]
-    if: needs.review.outputs.count != '' && needs.review.outputs.count != '0' && needs.start.outputs.fixer == 'true'
+    needs: [start, publish]
+    if: needs.publish.outputs.count != '' && needs.publish.outputs.count != '0' && needs.start.outputs.fixer == 'true'
     uses: ./.github/workflows/fixer.yml
     with:
       head: ${{ needs.start.outputs.head }}
       base: ${{ github.event.pull_request.base.ref }}
-      findings: ${{ needs.review.outputs.findings }}
+      findings: ${{ needs.publish.outputs.findings }}
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
 
@@ -232,13 +254,13 @@ jobs:
       patch: ${{ needs.fix.outputs.patch }}
 
   repair:
-    needs: [start, review, fix, test]
+    needs: [start, publish, fix, test]
     if: needs.test.outputs.passed == 'false'
     uses: ./.github/workflows/fixer.yml
     with:
       head: ${{ needs.start.outputs.head }}
       base: ${{ github.event.pull_request.base.ref }}
-      findings: ${{ needs.review.outputs.findings }}
+      findings: ${{ needs.publish.outputs.findings }}
       patch: ${{ needs.fix.outputs.patch }}
       result: ${{ needs.fix.outputs.result }}
       log: ${{ needs.test.outputs.log }}
@@ -276,9 +298,9 @@ jobs:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: .shared
-          sparse-checkout: scripts
+          sparse-checkout: .github/scripts
           persist-credentials: false
-      - run: mv .shared/scripts "$RUNNER_TEMP/scripts"
+      - run: mv .shared/.github/scripts "$RUNNER_TEMP/scripts"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -28,14 +28,14 @@ fixer() {
   case "$(uname -s)" in
     MINGW* | MSYS*)
       docker build -q -t claude-review-check - <<< $'FROM ubuntu:24.04\nRUN apt-get update && apt-get install -y --no-install-recommends git jq' > /dev/null \
-        && box claude-review-check bash scripts/fixer.test.sh ;;
-    *) bash scripts/fixer.test.sh ;;
+        && box claude-review-check bash .github/scripts/fixer.test.sh ;;
+    *) bash .github/scripts/fixer.test.sh ;;
   esac
 }
 part "actionlint" box "$ACTIONLINT" -color
-part "shellcheck" box --entrypoint shellcheck "$ACTIONLINT" -S warning -x -P scripts scripts/!(*.test).sh
+part "shellcheck" box --entrypoint shellcheck "$ACTIONLINT" -S warning -x -P .github/scripts scripts/check.sh .github/scripts/!(*.test).sh
 part "files of connect.mjs" callers
-part "review scripts" bash scripts/review.test.sh
+part "review scripts" bash .github/scripts/review.test.sh
 part "fixer scripts" fixer
 
 failed=()
