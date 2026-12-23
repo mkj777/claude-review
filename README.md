@@ -4,12 +4,12 @@ Review, Fixer und Auto-Merge für Pull Requests, an einer Stelle für alle meine
 
 ## Was passiert
 
-1. Ein PR geht auf „ready for review“, und Opus 5.6 prüft ihn genau einmal. Das Review kommentiert nur.
+1. Du drückst „Ready for review“, und Opus 5.6 prüft den PR genau einmal, vorher nicht. Das Review kommentiert nur.
 2. Gibt es Funde, geht Sonnet 5.6 sie genau einmal an. Die Änderungen werden getestet, bevor sie im PR landen. Schlagen die Tests fehl, gibt es einen zweiten Versuch, danach bleibt der PR, wie er war.
 3. Ein Kommentar sagt, was geändert wurde und was offen ist.
 4. Trägt der PR das Label `auto-merge`, wird er danach gemerged. Ohne das Label merged ihn niemand.
 
-Ein weiteres Review startet nur das Label `review-again`, auch an einem Entwurf. PRs aus Forks und von Bots werden weder geprüft noch gemerged.
+Ein weiteres Review startet nur das Label `review-again`, auch an einem Entwurf. Öffnet jemand einen PR gleich als fertig statt als Entwurf, startet noch nichts; das Review kommt dann mit `auto-merge` oder `review-again`. PRs aus Forks und von Bots werden weder geprüft noch gemerged.
 
 ## Einmal entscheiden: `auto-merge`
 
@@ -44,7 +44,7 @@ Ausschalten: `gh workflow disable claude-review.yml -R mkj777/REPO`. Wieder an g
 
 ## Was ein Repo selbst bestimmt
 
-- **Wann ein Review startet:** die Ereignisse in seiner `claude-review.yml`.
+- **Ob „Ready for review“ ein Review startet:** das Ereignis `ready_for_review` in seiner `claude-review.yml`. Ohne es starten nur die Labels eins.
 - **Was geprüft wird:** `check` in derselben Datei, ein Befehl pro Zeile. `check-docs` ersetzt ihn, wenn der Fixer nur Markdown oder `docs/` geändert hat. `BASE` ist der Commit des Zielbranches, `HEAD~1` der Stand vor dem Fixer.
 - **Was dafür installiert wird:** Liegen `pnpm-lock.yaml`, `Cargo.toml` oder `src-tauri/Cargo.toml` im Repo, kommen Node 24 mit pnpm und Rust von selbst. Braucht es etwas anderes, beschreibt das Repo es in `.github/actions/setup/action.yml`; dann gilt nur das.
 - **Worauf das Review achtet:** `CLAUDE.md`, `REVIEW.md` und `docs/` des Repos.

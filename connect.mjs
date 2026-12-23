@@ -46,7 +46,7 @@ const caller = ({ "by-label": byLabel, check, "tests-on": testsOn }) => `name: C
 # When a review starts is decided here; the review itself, its model and its rules are in ${SHARED}.
 on:
   pull_request:
-    types: [${byLabel ? "" : "opened, ready_for_review, "}labeled]
+    types: [${byLabel ? "" : "ready_for_review, "}labeled]
 
 jobs:
   review:

@@ -42,7 +42,8 @@ jobs:
       && github.event.pull_request.head.repo.full_name == github.repository
       && github.event.pull_request.user.type != 'Bot'
       && (github.event.action == 'labeled' && github.event.label.name == 'review-again'
-        || (github.event.action != 'labeled' || github.event.label.name == 'auto-merge') && !github.event.pull_request.draft)
+        || (github.event.action == 'ready_for_review' || github.event.action == 'labeled' && github.event.label.name == 'auto-merge')
+          && !github.event.pull_request.draft)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
