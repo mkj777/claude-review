@@ -100,6 +100,21 @@ fresh; runs "$(job check completed cancelled 1)" "$(job check completed success 
 check "a check that ran twice counts with its last run: green" 'merged "$a"'
 fresh; runs "$(job check completed success 1)" "$(job check completed failure 2)" > "$T/runs"; merge
 check "a check that ran twice counts with its last run: red" 'untouched && stopped "- check"'
+# As on 2026-12-23: the label started the CI again, which cancelled the run before it. The checks of the new run appear one after another, the gate last.
+old=("$(job rust completed cancelled 1)" "$(job gate completed failure 2)" "$(job check completed success 3)")
+plan=$(job plan completed success 4)
+fresh; {
+  runs "${old[@]}" "$(job plan in_progress "" 4)"
+  runs "${old[@]}" "$plan"
+  runs "${old[@]}" "$plan" "$(job rust in_progress "" 5)" "$(job check in_progress "" 6)"
+  runs "${old[@]}" "$plan" "$(job rust completed success 5)" "$(job check completed success 6)"
+  runs "${old[@]}" "$plan" "$(job rust completed success 5)" "$(job check completed success 6)" "$(job gate completed success 7)"
+} > "$T/runs"; merge SETTLE=3
+check "a new run cancelled the one before: its checks are waited for" 'merged "$a"'
+fresh; { runs "$(job one completed failure 1)" "$(job two in_progress "" 2)"; runs "$(job one completed failure 1)" "$(job two completed failure 2)"; } > "$T/runs"; merge
+check "a red check while others still run: not merged once they are done, and all red ones are named" 'untouched && stopped "- one" && stopped "- two"'
+fresh; runs "$(job rust completed cancelled 1)" > "$T/runs"; SECONDS=0; merge SETTLE=2
+check "cancelled and nothing new comes: not merged after a while" 'untouched && stopped "- rust" && [ "$SECONDS" -ge 1 ]'
 fresh; runs "$(job "review / start" completed failure)" "$(job check completed success)" > "$T/runs"; merge
 check "an old failed run of the review does not count" 'merged "$a"'
 fresh; echo '{"statuses":[{"context":"Vercel","state":"failure"}]}' > "$T/statuses"; merge
