@@ -252,7 +252,7 @@ check "the handover is pushed" push_handover
 check "the commit holds only the file the fixer changed" '[ "$(pushed_files)" = "docs/a.txt " ]'
 check "the pull request keeps its AGENTS.md and .mcp.json" '[ "$(git -C "$T/remote.git" show feature:AGENTS.md)" = from-pr ] && git -C "$T/remote.git" cat-file -e feature:.mcp.json'
 verdict() { [ "$(sed -n 's/^verdict=//p' "$T/push-output")" = "$1" ] && [ "$(sed -n 's/^pushed=//p' "$T/push-output")" = "$(git -C "$T/remote.git" rev-parse feature)" ]; }
-check "all findings fixed: the verdict is settled, for the pushed commit" 'verdict settled && ! section "Beyond the findings:" | has .'
+check "all findings fixed: the verdict is settled, for the pushed commit" 'verdict settled && ! section "Look at this before the merge:" | has .'
 check "a pushed change is reported as changed" 'section Changed: | has "one thing" && section "Still open:" | has "^- nothing"'
 
 BASE_REF=missing handover : 'echo changed > docs/a.txt'
@@ -272,8 +272,8 @@ check "the summary of the run says the same" 'grep -q "^Left out" "$T/summary" &
 settles() { handover : 'echo changed > docs/a.txt; echo new > docs/b.txt'; RESULT=$1 push_handover; }
 both='"changed":[{"text":"one thing","files":["docs/a.txt","docs/b.txt"]}]'
 check "a finding left open: pushed, the verdict is open" 'settles "{$both,\"open\":[\"the other one\"],\"beyond\":[]}" && verdict open'
-check "more than the findings asked for: pushed, said, the verdict is beyond" 'settles "{$both,\"open\":[],\"beyond\":[\"the button is blue now\"]}" && verdict beyond && section "Beyond the findings:" | has "^- the button is blue now"'
-check "a changed file the fixer does not name: said, the verdict is beyond" 'settles "$one_change" && verdict beyond && section "Beyond the findings:" | has "^- it also changed docs/b.txt"'
+check "more than the findings asked for: pushed, said, the verdict is beyond" 'settles "{$both,\"open\":[],\"beyond\":[\"the button is blue now\"]}" && verdict beyond && section "Look at this before the merge:" | has "^- the button is blue now"'
+check "a changed file the fixer does not name: said, the verdict is beyond" 'settles "$one_change" && verdict beyond && section "Look at this before the merge:" | has "^- it also changed docs/b.txt"'
 check "changed without naming anything: the verdict is open" 'settles "{\"changed\":[],\"open\":[],\"beyond\":[]}" && verdict open'
 check "a result without beyond is not valid: the verdict is open" 'settles "{$both,\"open\":[]}" && verdict open'
 
