@@ -32,15 +32,16 @@ failed_tests() {
 }
 
 passed=true
-# part COMMAND: runs one line of the checks, notes the result and the last line of its output.
+# part COMMAND: runs one line of the checks, notes the result and the last line of its output, or the last heading of a scripts/check.sh.
 part() {
-  local state=passed line status=0
+  local state=passed line start status=0
   bash -c "$1" < /dev/null > "$tmp/raw" 2>&1 || status=$?
   cat "$tmp/raw" >&2
   sed -e 's/\x1b\[[0-9;]*[A-Za-z]//g' -e 's/\r$//' "$tmp/raw" | cut -c1-300 > "$tmp/out"
-  line=$(grep -E '[^[:space:]]' "$tmp/out" | tail -n 1 | sed -E 's/^ +//')
-  # Not a failed test: a second turn of the fixer could not change it.
-  if [ "$status" -eq 127 ]; then
+  line=$(grep -E '^(check\.sh: |==> )' "$tmp/out" | tail -n 1)
+  [ -n "$line" ] || line=$(grep -E '[^[:space:]]' "$tmp/out" | tail -n 1 | sed -E 's/^ +//')
+  # Not a failed test: a second turn of the fixer could not change it. With 2 and such a line a scripts/check.sh says that a tool is missing.
+  if [ "$status" -eq 127 ] || [[ "$status $line" == "2 check.sh: "* ]]; then
     printf 'ran=`%s`: could not run (%s)\n' "${1:0:100}" "$line"
     echo "::error::A command of the checks, or a file it names, is missing on this branch or runner." >&2
     exit 1
@@ -49,9 +50,11 @@ part() {
   echo "\`${1:0:100}\`: $state${line:+ ($line)}" >> "$tmp/ran"
   [ "$state" = FAILED ] || return 0
   failed_tests >> "$tmp/ran"
+  start=$(grep -n -m 1 -E '^error|: FAILED$|^==> FAILED|^ *(TRY [0-9]+ )?FAIL |^ *1\) \[' "$tmp/out" | cut -d: -f1)
+  [ -n "$start" ] || start=$(grep -n '^==> ' "$tmp/out" | tail -n 1 | cut -d: -f1)
   {
     echo "== $1"
-    grep -n -m 1 -E '^error|: FAILED$|^ *(TRY [0-9]+ )?FAIL ' "$tmp/out" | cut -d: -f1 | { read -r n && tail -n "+$n" "$tmp/out" | head -n 80; }
+    [ -z "$start" ] || tail -n "+$start" "$tmp/out" | head -n 80
     echo "== the end of its output"
     tail -n 80 "$tmp/out"
   } | head -c 20000 >> "$tmp/log"

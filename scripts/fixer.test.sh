@@ -342,6 +342,13 @@ printf '\n  1) [chromium] › tests/e2e/a.spec.ts:3:1 › opens ─────\
 STUB_CHECK=1 test_run true
 check "failed in the browser: the test is named" 'out_of ran | has -x "FAIL \[chromium\] › tests/e2e/a.spec.ts:3:1 › opens"'
 
+{ printf '==> Typecheck\na.ts(1,1): error TS1: the cause\n'; seq 1 90; } > "$T/check"
+STUB_CHECK=2 test_run true
+check "failed under a heading: it is named, and the log starts there" 'grep -qx passed=false <<< "$out" && [ "$(out_of ran)" = "\`bash scripts/check.sh\`: FAILED (==> Typecheck)" ] && out_of log | has "the cause"'
+echo 'check.sh: cargo is missing: install Rust' > "$T/check"
+STUB_CHECK=2 test_run true
+check "a missing tool: no failed test, so no second turn" '! grep -q "^passed=" <<< "$out" && grep -q "could not run (check.sh: cargo is missing" <<< "$out"'
+
 CHECK='bash scripts/missing.sh' test_run true
 check "a missing script: no failed test, so no second turn" '! grep -q "^passed=" <<< "$out" && grep -q "is missing on this branch" "$T/out"'
 fresh
