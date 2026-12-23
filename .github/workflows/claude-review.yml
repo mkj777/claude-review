@@ -2,7 +2,7 @@ name: Claude Review
 
 on:
   pull_request:
-    types: [ready_for_review, labeled]
+    types: [opened, ready_for_review, labeled]
 
 # This repository reviews itself with the version in the pull request, so a change to the flow has run once before it is live.
 jobs:
