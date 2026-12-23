@@ -57,7 +57,7 @@ checks() {
 list() { grep "^$1 " <<< "$state" | cut -d' ' -f2- | head -n 10 | sed 's/^/- /' | clean; }
 
 updates=0 last="" state=""
-since=$SECONDS
+since=$SECONDS busy=$SECONDS
 end=$((SECONDS + wait))
 while [ "$SECONDS" -lt "$end" ]; do
   if ! look; then sleep "$nap"; continue; fi
@@ -76,7 +76,7 @@ while [ "$SECONDS" -lt "$end" ]; do
       new=$(jq -r '.sha // empty' <<< "${answer:-null}")
       if [[ "$new" =~ ^[0-9a-f]{40}$ ]]; then
         note "The base branch was merged into the pull request, as this repository only merges what is up to date."
-        want=$new since=$SECONDS
+        want=$new since=$SECONDS busy=$SECONDS
       fi
     else
       stop "the pull request is behind the base branch and could not be updated. GitHub says: $(why "$answer")"
@@ -91,9 +91,10 @@ while [ "$SECONDS" -lt "$end" ]; do
     sleep "$nap"
     continue
   fi
+  if grep -q '^pending ' <<< "$state"; then busy=$SECONDS; sleep "$nap"; continue; fi
+  # The checks of a run appear one after another, and a new run cancels the one before it. So neither red nor green counts until nothing has run for a while.
+  if [ $((SECONDS - busy)) -lt "$settle" ]; then sleep "$nap"; continue; fi
   ! grep -q '^red ' <<< "$state" || stop "these checks are red on ${want:0:7}:"$'\n'"$(list red)"
-  # Checks appear one after another, so a commit is green only after a while.
-  if grep -q '^pending ' <<< "$state" || [ $((SECONDS - since)) -lt "$settle" ]; then sleep "$nap"; continue; fi
 
   if answer=$(write -X PUT "$api/pulls/$PR/merge" -f sha="$want" -f merge_method=merge); then
     leave "Merged at ${want:0:7}, with these checks green:"$'\n'"$(list green)"
