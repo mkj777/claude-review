@@ -1,0 +1,122 @@
+name: Fixer tests
+
+# Builds and runs code of the pull request and of the fixer, called by review.yml. It gets no secret, and its token may only read.
+on:
+  workflow_call:
+    inputs:
+      head:
+        description: The reviewed commit
+        type: string
+        required: true
+      base:
+        description: The commit of the base branch
+        type: string
+        required: true
+      patch:
+        description: The changes of the fixer in base64
+        type: string
+        required: true
+      check:
+        description: The commands that must pass, one per line
+        type: string
+        required: true
+      check-docs:
+        description: The same for changes only in Markdown and docs/
+        type: string
+        default: ""
+      tests-on:
+        description: The runner
+        type: string
+        required: true
+    outputs:
+      passed:
+        description: true or false; empty if the tests did not run to their end
+        value: ${{ jobs.test.outputs.passed }}
+      ran:
+        description: What ran, one line each
+        value: ${{ jobs.test.outputs.ran }}
+      log:
+        description: The output of what failed
+        value: ${{ jobs.test.outputs.log }}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ${{ inputs.tests-on }}
+    timeout-minutes: 45
+    outputs:
+      passed: ${{ steps.test.outputs.passed }}
+      ran: ${{ steps.test.outputs.ran }}
+      log: ${{ steps.test.outputs.log }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The scripts of this workflow, from the same commit as the workflow itself.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .shared
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - run: mv .shared/.github/scripts "$RUNNER_TEMP/scripts"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.head }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Windows allows 32 KiB for one environment variable, so the base64 text goes straight into the script.
+      - name: Apply the patch
+        id: patch
+        run: |
+          cat > "$RUNNER_TEMP/patch" <<'PATCH_END'
+          ${{ inputs.patch }}
+          PATCH_END
+          PATCH_FILE="$RUNNER_TEMP/patch" bash "$RUNNER_TEMP/scripts/fixer-test.sh" prepare >> "$GITHUB_OUTPUT"
+
+      # What the checks need: the repository's own .github/actions/setup, or else the usual tools for what lies in its root.
+      - name: Choose the setup
+        id: setup
+        run: |
+          {
+            if [ -f .github/actions/setup/action.yml ]; then echo "own=true"
+            else
+              if [ -f pnpm-lock.yaml ]; then echo "pnpm=true"; fi
+              if [ -f src-tauri/Cargo.toml ]; then echo "rust=src-tauri"; elif [ -f Cargo.toml ]; then echo "rust=."; fi
+            fi
+          } >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/setup
+        if: steps.setup.outputs.own == 'true'
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: steps.setup.outputs.pnpm == 'true'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.setup.outputs.pnpm == 'true'
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        if: steps.setup.outputs.pnpm == 'true'
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        if: steps.setup.outputs.rust != ''
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.setup.outputs.rust != ''
+        with:
+          workspaces: ${{ steps.setup.outputs.rust }}
+          shared-key: tests
+          save-if: false
+
+      - name: Test
+        id: test
+        env:
+          CODE: ${{ steps.patch.outputs.code }}
+          BASE: ${{ inputs.base }}
+          CHECK: ${{ inputs.check }}
+          CHECK_DOCS: ${{ inputs.check-docs }}
+        run: bash "$RUNNER_TEMP/scripts/fixer-test.sh" run >> "$GITHUB_OUTPUT"

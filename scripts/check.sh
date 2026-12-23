@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Checks everything here that runs without GitHub: the workflows, the scripts and what connect.mjs writes. Needs docker, node and jq.
+set -uo pipefail
+shopt -s extglob
+cd "$(dirname "$0")/.." || exit 2
+
+# Holds actionlint and shellcheck.
+ACTIONLINT=rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+box() { MSYS_NO_PATHCONV=1 docker run --rm -i -v "$PWD:/repo:ro" -w /repo "$@"; }
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+names=() pids=()
+part() {
+  local name=$1
+  shift
+  "$@" > "$tmp/${#names[@]}.log" 2>&1 &
+  names+=("$name")
+  pids+=($!)
+}
+
+callers() {
+  node connect.mjs print | box "$ACTIONLINT" -color - \
+    && node connect.mjs print --by-label --check $'pnpm lint\npnpm test' --tests-on windows-latest | box "$ACTIONLINT" -color -
+}
+# This test creates file names that Windows does not allow, so there it runs in a container.
+fixer() {
+  case "$(uname -s)" in
+    MINGW* | MSYS*)
+      docker build -q -t claude-review-check - <<< $'FROM ubuntu:24.04\nRUN apt-get update && apt-get install -y --no-install-recommends git jq' > /dev/null \
+        && box claude-review-check bash .github/scripts/fixer.test.sh ;;
+    *) bash .github/scripts/fixer.test.sh ;;
+  esac
+}
+part "actionlint" box "$ACTIONLINT" -color
+part "shellcheck" box --entrypoint shellcheck "$ACTIONLINT" -S warning -x -P .github/scripts scripts/check.sh .github/scripts/!(*.test).sh
+part "files of connect.mjs" callers
+part "review scripts" bash .github/scripts/review.test.sh
+part "fixer scripts" fixer
+
+failed=()
+for i in "${!names[@]}"; do
+  if wait "${pids[$i]}"; then result=ok; else result=FAILED; failed+=("${names[$i]}"); fi
+  echo "== ${names[$i]}: $result"
+  [ "$result" = ok ] || cat "$tmp/$i.log"
+done
+echo
+if [ ${#failed[@]} -eq 0 ]; then echo "check.sh: all ${#names[@]} checks passed"; exit 0; fi
+printf 'check.sh: failed: %s\n' "${failed[@]}"
+exit 1
