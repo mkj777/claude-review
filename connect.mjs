@@ -54,6 +54,8 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
+      checks: read
+      statuses: read
 ${check || testsOn ? "    with:\n" : ""}${check ? `      check: ${JSON.stringify(check)}\n` : ""}${testsOn ? `      tests-on: ${testsOn}\n` : ""}    secrets:
       CLAUDE_CODE_OAUTH_TOKEN: \${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       FIXER_TOKEN: \${{ secrets.FIXER_TOKEN }}
@@ -65,7 +67,8 @@ const fileOf = (repo, path) => {
   if (/HTTP 404/.test(r.err)) return null;
   die(`${repo}/${path} could not be read: ${r.err}`);
 };
-const connected = (file) => file !== null && Buffer.from(file.content, "base64").toString().includes(`${SHARED}/`);
+const textOf = (file) => Buffer.from(file.content, "base64").toString();
+const connected = (file) => file !== null && textOf(file).includes(`${SHARED}/`);
 
 // Sets the tokens from the keychain and says which are missing.
 function setTokens(repo) {
@@ -82,9 +85,12 @@ function on(repo, options) {
   const file = fileOf(repo, FILE);
   setTokens(repo);
   gh(["label", "create", "review-again", "-R", repo, "--force", "--color", "5319e7", "--description", "Starts another review of this pull request"]);
+  gh(["label", "create", "auto-merge", "-R", repo, "--force", "--color", "0e8a16", "--description", "Merges this pull request once the review is settled and all checks are green"]);
   if (connected(file)) {
     run("gh", ["workflow", "enable", "claude-review.yml", "-R", repo]);
-    return console.log(`${repo} uses the shared review already.`);
+    console.log(`${repo} uses the shared review already.`);
+    if (!textOf(file).includes("checks: read")) console.log(`The label auto-merge needs "checks: read" and "statuses: read" under "permissions" in its ${FILE}.`);
+    return;
   }
   if (!options.check && !fileOf(repo, "scripts/check.sh")) {
     console.log(`${repo} has no scripts/check.sh and no --check is given: the review works, but the fixer cannot push.`);
@@ -99,7 +105,7 @@ function on(repo, options) {
   }));
   const when = options["by-label"] ? "nur, wenn du das Label `review-again` setzt" : "einmal, wenn ein PR auf „ready for review“ geht";
   console.log(gh(["pr", "create", "-R", repo, "--draft", "--base", base, "--head", BRANCH, "--title", "Gemeinsames Review einschalten",
-    "--body", `Schaltet das gemeinsame Review aus [${SHARED}](https://github.com/${SHARED}) ein. Es läuft ${when}. Der Ablauf selbst liegt dort, hier steht nur, wann er startet.`]));
+    "--body", `Schaltet das gemeinsame Review aus [${SHARED}](https://github.com/${SHARED}) ein. Es läuft ${when}. Mit dem Label \`auto-merge\` wird der PR danach von selbst gemerged. Der Ablauf selbst liegt dort, hier steht nur, wann er startet.`]));
 }
 
 async function ask(question) {

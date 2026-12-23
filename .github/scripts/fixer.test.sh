@@ -54,7 +54,7 @@ fresh() {
 
 all_ran='`bash scripts/check.sh`: passed (check.sh: all 7 checks passed)'
 none_left='{"too_large":false,"paths":[],"more":0}'
-one_change='{"changed":[{"text":"one thing","files":["docs/a.txt"]}],"open":[]}'
+one_change='{"changed":[{"text":"one thing","files":["docs/a.txt"]}],"open":[],"beyond":[]}'
 
 # section TITLE: the lines of the last comment under a title.
 section() { awk -v t="$1" 'index($0, t) == 1 { on = 1; next } /^$/ { on = 0 } on' "$T/comments"; }
@@ -69,8 +69,8 @@ run_push() {
   (
     cd "$T/work"
     export PATCH="$1" LEFT="${LEFT-$none_left}" LEFT_FIRST="${LEFT_FIRST-}" RESULT="${RESULT-$one_change}" OUTCOME="${OUTCOME:-success}" PASSED="${PASSED-true}" RAN="${RAN-$all_ran}" TESTED_ON=some-runner
-    export BRANCH="${BRANCH:-feature}" DEFAULT_BRANCH=main PR=1 GITHUB_REPOSITORY=o/r REMOTE_URL="$T/remote.git" GITHUB_STEP_SUMMARY="$T/summary"
-    rm -rf "$T/scripts-copy"
+    export BRANCH="${BRANCH:-feature}" DEFAULT_BRANCH=main PR=1 GITHUB_REPOSITORY=o/r REMOTE_URL="$T/remote.git" GITHUB_STEP_SUMMARY="$T/summary" GITHUB_OUTPUT="$T/push-output"
+    rm -rf "$T/scripts-copy" "$T/push-output"
     cp -r "$here" "$T/scripts-copy"
     bash "$T/scripts-copy/fixer-push.sh"
   ) > "$T/out" 2>&1
@@ -251,6 +251,8 @@ check "restored files and .claude-pr are not reported as left out" '[ "$(left_of
 check "the handover is pushed" push_handover
 check "the commit holds only the file the fixer changed" '[ "$(pushed_files)" = "docs/a.txt " ]'
 check "the pull request keeps its AGENTS.md and .mcp.json" '[ "$(git -C "$T/remote.git" show feature:AGENTS.md)" = from-pr ] && git -C "$T/remote.git" cat-file -e feature:.mcp.json'
+verdict() { [ "$(sed -n 's/^verdict=//p' "$T/push-output")" = "$1" ] && [ "$(sed -n 's/^pushed=//p' "$T/push-output")" = "$(git -C "$T/remote.git" rev-parse feature)" ]; }
+check "all findings fixed: the verdict is settled, for the pushed commit" 'verdict settled && ! section "Beyond the findings:" | has .'
 check "a pushed change is reported as changed" 'section Changed: | has "one thing" && section "Still open:" | has "^- nothing"'
 
 BASE_REF=missing handover : 'echo changed > docs/a.txt'
@@ -258,12 +260,22 @@ check "without the base branch the restored files are reported, not committed" '
 
 handover : 'echo changed > docs/a.txt; echo x > .github/w.yml; echo y >> AGENTS.md; echo z >> .claude-pr/.mcp.json; echo x > docs/CLAUDE.md'
 check "edits on blocked paths are handed over as left out" '[ "$(left_of "$out" | jq -c ".paths | sort")" = "[\".claude-pr/.mcp.json\",\".github/w.yml\",\"AGENTS.md\",\"docs/CLAUDE.md\"]" ]'
-two='{"changed":[{"text":"good one","files":["./docs/a.txt"]},{"text":"lost one","files":[".github/w.yml"]},{"text":"half one","files":["docs/a.txt","AGENTS.md"]},{"text":"vague one","files":[]}],"open":[]}'
+two='{"changed":[{"text":"good one","files":["./docs/a.txt"]},{"text":"lost one","files":[".github/w.yml"]},{"text":"half one","files":["docs/a.txt","AGENTS.md"]},{"text":"vague one","files":[]}],"open":[],"beyond":[]}'
 check "the rest is pushed" 'RESULT="$two" push_handover && [ "$(pushed_files)" = "docs/a.txt " ]'
+check "changes that were not pushed: the verdict is open" 'verdict open'
 check "only the pushed change is listed as changed" '[ "$(section Changed:)" = "- good one" ]'
 check "the others are listed as not pushed, with the reason" '[ "$(section "Not pushed" | wc -l)" -eq 3 ] && section "Not pushed" | has "lost one (not pushed: .github/w.yml, protected path)"'
 check "the left out paths are named and their findings open" 'section "Left out" | has "^- .github/w.yml" && section "Still open:" | has "not pushed" && ! section "Still open:" | has "^- nothing"'
 check "the summary of the run says the same" 'grep -q "^Left out" "$T/summary" && grep -q "lost one (not pushed" "$T/summary"'
+
+# settles RESULT: pushes a change of docs/a.txt and docs/b.txt with this result of the fixer.
+settles() { handover : 'echo changed > docs/a.txt; echo new > docs/b.txt'; RESULT=$1 push_handover; }
+both='"changed":[{"text":"one thing","files":["docs/a.txt","docs/b.txt"]}]'
+check "a finding left open: pushed, the verdict is open" 'settles "{$both,\"open\":[\"the other one\"],\"beyond\":[]}" && verdict open'
+check "more than the findings asked for: pushed, said, the verdict is beyond" 'settles "{$both,\"open\":[],\"beyond\":[\"the button is blue now\"]}" && verdict beyond && section "Beyond the findings:" | has "^- the button is blue now"'
+check "a changed file the fixer does not name: said, the verdict is beyond" 'settles "$one_change" && verdict beyond && section "Beyond the findings:" | has "^- it also changed docs/b.txt"'
+check "changed without naming anything: the verdict is open" 'settles "{\"changed\":[],\"open\":[],\"beyond\":[]}" && verdict open'
+check "a result without beyond is not valid: the verdict is open" 'settles "{$both,\"open\":[]}" && verdict open'
 
 handover : 'echo x > .github/w.yml'
 check "only blocked paths: nothing is pushed and the comment says so" 'push_handover && unchanged && grep -q "Nothing was pushed" "$T/comments" && ! grep -q "changed nothing" "$T/comments"'
