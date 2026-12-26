@@ -17,7 +17,7 @@ on:
         type: string
         required: true
       patch:
-        description: The changes of the first turn in base64, only for the second turn
+        description: The changes of the first turn, gzip in base64, only for the second turn
         type: string
         default: ""
       result:
@@ -33,7 +33,7 @@ on:
         required: true
     outputs:
       patch:
-        description: The changes in base64
+        description: The changes, gzip in base64
         value: ${{ jobs.fix.outputs.patch }}
       left:
         description: What is not in the patch
@@ -75,12 +75,13 @@ jobs:
         id: stage
         run: echo "sum=$(cat "$RUNNER_TEMP"/scripts/*.sh | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
+      # Here-document and toJSON as in the job `publish` of review.yml.
       - name: Findings
-        env:
-          FINDINGS: ${{ inputs.findings }}
         run: |
           mkdir -p "$RUNNER_TEMP/review"
-          jq . <<< "$FINDINGS" > "$RUNNER_TEMP/review/findings.json"
+          jq fromjson > "$RUNNER_TEMP/review/findings.json" <<'FINDINGS_END'
+          ${{ toJSON(inputs.findings) }}
+          FINDINGS_END
 
       - name: The first turn
         if: inputs.patch != ''
@@ -89,7 +90,7 @@ jobs:
           RESULT: ${{ inputs.result }}
           LOG: ${{ inputs.log }}
         run: |
-          base64 -d <<< "$PATCH" | git apply --binary
+          base64 -d <<< "$PATCH" | gunzip | git apply --binary
           cd "$RUNNER_TEMP/review"
           printf '%s\n' "$RESULT" > first-result.json
           printf '%s\n' "$LOG" > test.log
@@ -131,7 +132,7 @@ jobs:
             --effort medium
             --allowedTools "Read,Grep,Glob,Edit,Write,Bash(git diff:*),Bash(git status:*),Bash(git log:*),Bash(git show:*)"
             --disallowedTools "Read(//proc/**)"
-            --json-schema '{"type":"object","additionalProperties":false,"required":["changed","open","beyond"],"properties":{"changed":{"type":"array","maxItems":30,"items":{"type":"object","additionalProperties":false,"required":["text","files"],"properties":{"text":{"type":"string"},"files":{"type":"array","items":{"type":"string"}}}}},"open":{"type":"array","maxItems":30,"items":{"type":"string"}},"beyond":{"type":"array","maxItems":30,"items":{"type":"string"}}}}'
+            --json-schema '{"type":"object","additionalProperties":false,"required":["changed","open","beyond"],"properties":{"changed":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["text","files"],"properties":{"text":{"type":"string"},"files":{"type":"array","items":{"type":"string"}}}}},"open":{"type":"array","items":{"type":"string"}},"beyond":{"type":"array","items":{"type":"string"}}}}'
 
       # A step after the model starts in a shell the model may have influenced through GITHUB_ENV and GITHUB_PATH, so it gets a clean one.
       # `-p` keeps bash from taking over functions from the environment.

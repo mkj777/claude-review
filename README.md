@@ -4,10 +4,12 @@ Review, Fixer und Auto-Merge für Pull Requests, an einer Stelle für alle meine
 
 ## Was passiert
 
-1. Du drückst „Ready for review“, und Opus 5.6 prüft den PR genau einmal, vorher nicht. Das Review kommentiert nur.
+1. Du drückst „Ready for review“, und Opus 5.6 prüft den PR genau einmal, vorher nicht. Einen kleinen PR liest ein Claude allein. Einen größeren teilt es auf, und mehrere Agenten lesen gleichzeitig. Jeden Fund prüfen danach frische Agenten am Code. Das Review kommentiert nur.
 2. Gibt es Funde, geht Sonnet 5.6 sie genau einmal an. Die Änderungen werden getestet, bevor sie im PR landen. Schlagen die Tests fehl, gibt es einen zweiten Versuch, danach bleibt der PR, wie er war.
 3. Ein Kommentar sagt, was geändert wurde und was offen ist.
 4. Trägt der PR das Label `auto-merge`, wird er danach gemerged. Ohne das Label merged ihn niemand.
+
+Es gibt keine Obergrenze für Funde, Agenten oder Arbeitsschritte. Nur wenn ein Lauf hängt, ist nach einer Stunde Schluss.
 
 Ein weiteres Review startet nur das Label `review-again`, auch an einem Entwurf. Öffnet jemand einen PR gleich als fertig statt als Entwurf, startet noch nichts; das Review kommt dann mit `auto-merge` oder `review-again`. PRs aus Forks und von Bots werden weder geprüft noch gemerged.
 
