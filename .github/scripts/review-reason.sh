@@ -25,7 +25,6 @@ jq -r '
       "reset=" + (if $rejected and ($info.resetsAt | type) == "number"
         then ($info.resetsAt | if . > 100000000000 then . / 1000 else . end | floor | strftime("%Y-%m-%d %H:%M UTC"))
         else ($text | capture("resets (?<at>[A-Za-z0-9][A-Za-z0-9:, ]{0,28}[A-Za-z0-9]( \\([A-Za-z_/+-]{1,40}\\))?)") | .at) // "" end)
-    elif $result.subtype == "error_max_turns" then "reason=turns"
     elif $failed.error | IN("authentication_failed", "oauth_org_not_allowed", "account_on_hold", "verification_required", "billing_error") then "reason=auth"
     elif $failed.error | IN("overloaded", "server_error", "rate_limit") then "reason=api"
     else "reason=unknown" end
