@@ -144,6 +144,20 @@ jobs:
             --disallowedTools "Read(//proc/**)"
             --json-schema '{"type":"object","additionalProperties":false,"required":["summary","findings"],"properties":{"summary":{"type":"string"},"findings":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["path","line","body"],"properties":{"path":{"type":"string"},"line":{"type":"integer","minimum":1},"body":{"type":"string"}}}}}}'
 
+      # Only on this test branch: numbers of the run, no text of the model.
+      - name: Numbers of the run
+        if: always()
+        run: |
+          jq -r '
+            ([.[] | select(.type == "result")] | last) as $r
+            | "wall \($r.duration_ms) ms, turns \($r.num_turns), cost \($r.total_cost_usd), results \([.[] | select(.type == "result")] | length), denied \($r.permission_denials | length)",
+              ($r.permission_denials[]? | "denied: \(.tool_name) \(.tool_input | tostring | .[0:200])"),
+              ([.[] | select(.type == "assistant" and .parent_tool_use_id == null) | {id: .message.id, n: ([.message.content[]? | select(.type == "tool_use" and .name == "Agent")] | length)} ]
+                | group_by(.id) | map({id: .[0].id, n: (map(.n) | add)}) | map(select(.n > 0) | "agents started in one message: \(.n)")[]),
+              (.[] | select(.type == "user" and .parent_tool_use_id == null) | .tool_use_result? | objects | select(.totalDurationMs != null) | "agent: \(.totalDurationMs) ms, \(.totalToolUseCount) tools, \(.totalTokens) tokens, status \(.status)"),
+              ($r.modelUsage | to_entries[] | "\(.key): in \(.value.inputTokens) out \(.value.outputTokens) cache read \(.value.cacheReadInputTokens) cache write \(.value.cacheCreationInputTokens)")
+          ' "$RUNNER_TEMP/claude-execution-output.json" || true
+
       - name: Why it did not run through
         id: reason
         if: failure()
