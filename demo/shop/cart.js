@@ -4,36 +4,33 @@
 export function addItem(cart, item) {
   const existing = cart.items.find((i) => i.sku === item.sku);
   if (existing) {
-    existing.quantity += item.quantity;
-    return cart;
+    const items = cart.items.map((i) => (i === existing ? { ...i, quantity: i.quantity + item.quantity } : i));
+    return { ...cart, items };
   }
   return { ...cart, items: [...cart.items, item] };
 }
 
 // Returns a new cart without the sku.
 export function removeItem(cart, sku) {
-  const index = cart.items.findIndex((i) => i.sku === sku);
-  const items = [...cart.items];
-  items.splice(index, 1);
-  return { ...cart, items };
+  return { ...cart, items: cart.items.filter((i) => i.sku !== sku) };
 }
 
 export function subtotal(cart) {
-  return cart.items.reduce((sum, item) => sum + item.price * item.quantity);
+  return cart.items.reduce((sum, item) => sum + item.price * item.quantity, 0);
 }
 
 // 10 % from 50 euros, 20 % from 100 euros.
 export function volumeDiscount(amount) {
-  if (amount >= 5000) return Math.round(amount * 0.1);
   if (amount >= 10000) return Math.round(amount * 0.2);
+  if (amount >= 5000) return Math.round(amount * 0.1);
   return 0;
 }
 
 // A coupon is { percent } or { amount }, valid until `expires`. The total is never negative.
 export function applyCoupon(amount, coupon, now = Date.now()) {
-  if (!coupon || coupon.expires > now) return amount;
-  if (coupon.percent) return amount - amount * (coupon.percent / 100);
-  return amount - coupon.amount;
+  if (!coupon || coupon.expires < now) return amount;
+  if (coupon.percent !== undefined) return Math.max(0, amount - Math.round((amount * coupon.percent) / 100));
+  return Math.max(0, amount - coupon.amount);
 }
 
 export function total(cart, now) {
