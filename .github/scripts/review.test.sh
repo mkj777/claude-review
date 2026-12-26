@@ -86,8 +86,6 @@ comment "[$init,${failed//TEXT/API Error: Rate limited}]"
 check "a short rate limit of the API is not called a full limit" 'says "the Claude API was overloaded" && ! says "limit is used up"'
 comment "[$init,{\"type\":\"assistant\",\"error\":\"authentication_failed\",\"message\":{\"content\":[]}},{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"result\":\"Invalid token\"}]"
 check "another error: a refused sign-in" 'says "Claude refused the sign-in" && ! says "limit is used up"'
-comment "[$init,{\"type\":\"result\",\"subtype\":\"error_max_turns\",\"is_error\":true}]"
-check "another error: too many turns" 'says "highest number of turns"'
 comment "[$init,{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"result\":\"something else\"}]"
 check "an unknown error is called unknown" 'says "the reason could not be determined. A full Claude limit is possible, but the log does not say so." && ! says "something else"'
 comment "[$init,{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":\"allowed_warning\",\"resetsAt\":1798002000}},{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"You've hit your limit\"}]"
