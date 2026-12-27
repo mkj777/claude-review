@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs in the job `start`, without a model: decides whether a review runs and on which commit.
-# Prints the step outputs `run`, `head`, `fixer`, `agents` (how many the review may start), `merge` (true: reviewed before, only the merge of `head` is left)
+# Prints the step outputs `run`, `head`, `fixer`, `size`, `agents` (how many the review may start), `merge` (true: reviewed before, only the merge of `head` is left)
 # and, if a review that was due cannot run, `reason`.
 # Env: SET (the label this run started with, if any), ACTOR (who set it), SEEN (the head commit at that time), LABEL MERGE_LABEL, SIZE (of the repository: small, normal or deep), HAS_TOKEN HAS_FIXER, PR, GITHUB_REPOSITORY.
 set -euo pipefail
@@ -57,6 +57,6 @@ case "$size" in
   deep) agents=10 ;;
   *)
     echo "::warning title=claude-review::The size $size is unknown, so this review is normal. There are small, normal and deep." >&2
-    agents=3 ;;
+    size=normal agents=3 ;;
 esac
-printf 'run=true\nhead=%s\nfixer=%s\nagents=%s\n' "$head" "${HAS_FIXER:-false}" "$agents"
+printf 'run=true\nhead=%s\nfixer=%s\nsize=%s\nagents=%s\n' "$head" "${HAS_FIXER:-false}" "$size" "$agents"

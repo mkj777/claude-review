@@ -19,8 +19,9 @@ case "$*" in
     cat > "$STUB_DIR/body"
     if [ -n "${STUB_OFF_DIFF:-}" ] && grep -q '"comments":' "$STUB_DIR/body"; then exit 1; fi
     cat "$STUB_DIR/body" >> "$STUB_DIR/published"
+    if [ -n "${STUB_TIMEOUT:-}" ]; then echo "https://example.com/late-$(wc -l < "$STUB_DIR/published")" > "$STUB_DIR/newest"; exit 1; fi
     echo https://example.com/review ;;
-  *"/reviews "*) [ "${STUB_REVIEWS:-}" != error ] || exit 1; printf '%s' "${STUB_REVIEWS:-}" ;;
+  *"/reviews "*) [ "${STUB_REVIEWS:-}" != error ] || exit 1; if [ -e "$STUB_DIR/newest" ]; then cat "$STUB_DIR/newest"; else printf '%s' "${STUB_REVIEWS:-}"; fi ;;
   *"/pulls/7 --jq .state"*) printf '%b\n' "${STUB_NOW-open}" ;;
   *"/pulls/7 "*) printf '%b\n' "${STUB_HEAD-0123456789abcdef0123456789abcdef01234567}${STUB_LABELS:-}" ;;
 esac
@@ -69,7 +70,7 @@ check "without a head commit none runs" '! runs'
 agents() { SIZE=$1 STUB_LABELS=$2 start ""; sed -n 's/^agents=//p' <<< "$out"; }
 check "the size of the repository decides about the agents" '[ "$(agents small "") $(agents normal "") $(agents deep "")" = "0 3 10" ]'
 check "a repository that names no size gets a normal review" '[ "$(agents "" "")" = 3 ]'
-check "an unknown size is normal, never more" '[ "$(agents huge "")" = 3 ] && agents huge "" > /dev/null && grep -q "size huge is unknown" "$T/err"'
+check "an unknown size is normal, never more" '[ "$(agents huge "")" = 3 ] && SIZE=huge start "" && grep -qx size=normal <<< "$out" && grep -q "size huge is unknown" "$T/err"'
 check "a label counts more than the repository, in both directions" '[ "$(agents deep "\nbug\nreview-small") $(agents deep "\nreview-normal") $(agents small "\nreview-deep")" = "0 3 10" ]'
 check "of two labels the larger counts" '[ "$(agents normal "\nreview-deep\nreview-small")" = 10 ]'
 check "the label for another review is no size" '[ "$(agents small "\nreview-again")" = 0 ]'
@@ -138,7 +139,7 @@ step_of() { awk -v name="      - name: $1" '$0 == name { step = 1 } step && on {
 step_of "Take the result" > "$T/take-step"
 step_of "Publish result" > "$T/publish-step"
 publish() {
-  rm -f "$T/published" "$T/output" "$T/result.json"
+  rm -f "$T/published" "$T/output" "$T/result.json" "$T/newest" "$T/slept"
   printf '%s' "$1" | jq -Rs . > "$T/json"
   sed -e "/toJSON(/{r $T/json" -e 'd}' "$T/take-step" > "$T/take"
   RUNNER_TEMP="$T" bash -e "$T/take" > "$T/log" 2>&1 || return 1
@@ -152,8 +153,10 @@ for token in oauth-secret-1234 sk-ant-oat01-abcdefghijklmnop ghs_abcdefghijklmno
 done
 # many COUNT LENGTH: a result with that many findings, each with a body of that length.
 many() { jq -nc --argjson n "$1" --argjson length "$2" '{summary: "\($n) findings", findings: [range($n) | {path: "a\(.).ts", line: 3, body: ("x" * $length)}]}'; }
-check "all findings are published inline, however many, 50 in a minute" 'publish "$(many 220 700)" && grep -qx count=220 "$T/output" && [ "$(jq -sc "map(.comments | length)" "$T/published")" = "[50,50,50,50,20]" ] && [ "$(xargs < "$T/slept")" = "60 60 60 60" ]'
-check "no finding is published twice or lost" '[ "$(jq -r ".comments[].path" "$T/published" | sort -u | wc -l)" = 220 ]'
+check "all findings are published inline, however many, 25 at once" 'publish "$(many 110 700)" && grep -qx count=110 "$T/output" && [ "$(jq -sc "map(.comments | length)" "$T/published")" = "[25,25,25,25,10]" ] && [ "$(xargs < "$T/slept")" = "20 20 20 20" ]'
+check "no finding is published twice or lost" '[ "$(jq -r ".comments[].path" "$T/published" | sort -u | wc -l)" = 110 ]'
+check "GitHub gives no answer but has the review: nothing is posted twice" 'STUB_TIMEOUT=1 publish "$(many 60 700)" && [ "$(jq -sc "map(.comments | length)" "$T/published")" = "[25,25,10]" ] && grep -q "example.com/late-3" "$T/summary"'
+check "without the list of reviews, nothing is posted that could be there twice" '! STUB_REVIEWS=error publish "$(many 3 700)" && grep -qx reason=publish-failed "$T/output" && [ ! -e "$T/published" ]'
 check "no findings: one review with the summary and the marker" 'publish "$(many 0 0)" && [ "$(jq -s length "$T/published")" = 1 ] && jq -r .body "$T/published" | grep -qx "0 findings" && grep -qF "<!-- claude-review -->" "$T/published"'
 check "all findings go on to the fixer" 'publish "$(many 220 700)" && [ "$(sed -n 3p "$T/output" | jq length)" = 220 ]'
 check "a line that is not in the diff: all findings are in the text, one review if they fit" 'STUB_OFF_DIFF=1 publish "$(many 3 700)" && [ "$(jq -s length "$T/published")" = 1 ] && [ "$(jq -r .body "$T/published" | grep -c "^- .a[0-9]*.ts:3")" = 3 ]'
