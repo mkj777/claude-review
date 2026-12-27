@@ -19,7 +19,7 @@ Ein weiteres Review startet nur das Label `review-again`, auch an einem Entwurf.
 |---|---|---|
 | `small` | keine, ein Claude liest allein | Projekte, bei denen es nicht so darauf ankommt |
 | `normal` | höchstens 3 | Standard |
-| `deep` | höchstens 20 | Kritisches, das wirklich genau geprüft werden soll |
+| `deep` | höchstens 10 | Kritisches, das wirklich genau geprüft werden soll |
 
 - **Für ein Repo:** `size: small` unter `with:` in seiner `claude-review.yml`. Ohne Angabe gilt `normal`.
 - **Für einen PR:** das Label `review-small`, `review-normal` oder `review-deep`, gesetzt vor „Ready for review“. Es zählt mehr als die Größe des Repos.
