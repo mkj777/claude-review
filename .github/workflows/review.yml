@@ -146,7 +146,7 @@ jobs:
             - Do not change files.
 
             What you return:
-            - The findings, and a summary of one or two sentences with their number. If there are none, say so in one line. If a part could not be reviewed, name it.
+            - The findings, and a summary of one or two sentences without their number, which is counted for you. If there are none, say so in one line. If a part was not reviewed, name it.
             - Never add a signature, "Generated with Claude Code", links to a session or job, or any other advertising to the summary or a finding.
           claude_args: |
             --model claude-opus-5-6
