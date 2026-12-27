@@ -84,7 +84,7 @@ allowed() {
   wait
   if [ -e "$T/allowed" ]; then wc -l < "$T/allowed"; else echo 0; fi
 }
-check "of 12 agents that start at once, 3 may" '[ "$(allowed 3 12)" -eq 3 ]'
+check "of 12 agents that start at once, 3 may, every time" '[ "$(for try in 1 2 3 4 5 6 7 8; do allowed 3 12; done | xargs)" = "3 3 3 3 3 3 3 3" ]'
 check "with fewer than allowed, all may" '[ "$(allowed 10 5)" -eq 5 ]'
 check "with none left, Claude is told to do it itself" '[ "$(allowed 0 1)" -eq 0 ] && grep -q "Do the rest yourself" "$T/refused"'
 check "the refusal is exit code 2, the only one that stops a start" 'bash "$here/agent-slot.sh" 0 "$T/agents" 2> /dev/null; [ $? -eq 2 ]'
