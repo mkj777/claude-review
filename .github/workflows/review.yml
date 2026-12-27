@@ -167,6 +167,7 @@ jobs:
             ([.[] | select(.type == "result")] | last) as $r
             | "wall \($r.duration_ms) ms, turns \($r.num_turns), cost \($r.total_cost_usd), denied \($r.permission_denials | length)",
               "agent calls \([.[] | select(.type == "assistant") | .message.content[]? | select(.type == "tool_use" and .name == "Agent")] | length)",
+              ([.[] | select(.type == "assistant") | .message.content[]? | select(.type == "tool_use") | if .name == "Bash" then "Bash: " + (.input.command | gsub("\n"; " ") | .[0:110]) else .name end] | group_by(.) | map("call \(length)x \(.[0])")[]),
               "refused by the hook \([.[] | select(.type == "user") | .message.content[]? | objects | select(.type == "tool_result" and (.content | tostring | test("there is none left")))] | length)",
               "calls that name vendor/acorn: \([.[] | select(.type == "assistant") | .message.content[]? | select(.type == "tool_use" and .name != "Agent" and (.input | tostring | test("vendor/acorn")))] | length)",
               (.[] | select(.type == "user" and .parent_tool_use_id == null) | .tool_use_result? | objects | select(.totalDurationMs != null) | "agent: \(.totalDurationMs) ms, \(.totalToolUseCount) tools, \(.totalTokens) tokens, status \(.status)"),
