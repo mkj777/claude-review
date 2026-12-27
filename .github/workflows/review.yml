@@ -363,6 +363,13 @@ jobs:
           ref: ${{ needs.start.outputs.head }}
           persist-credentials: false
 
+      # As in the job `publish`: an environment variable would limit what the fixer reports to 128 KiB.
+      - name: Take the report
+        run: |
+          jq -j '. // empty' > "$RUNNER_TEMP/fixer-result.json" <<'RESULT_END'
+          ${{ toJSON(needs.repair.result == 'skipped' && needs.fix.outputs.result || needs.repair.outputs.result) }}
+          RESULT_END
+
       - name: Push and report
         id: push
         env:
@@ -374,7 +381,7 @@ jobs:
           LEFT: ${{ needs.repair.result == 'skipped' && needs.fix.outputs.left || needs.repair.outputs.left }}
           LEFT_FIRST: ${{ needs.repair.result != 'skipped' && needs.fix.outputs.left || '' }}
           TESTED_ON: ${{ inputs.tests-on }}
-          RESULT: ${{ needs.repair.result == 'skipped' && needs.fix.outputs.result || needs.repair.outputs.result }}
+          RESULT_FILE: ${{ runner.temp }}/fixer-result.json
           OUTCOME: ${{ needs.repair.result == 'skipped' && needs.fix.outputs.outcome || needs.repair.outputs.outcome }}
           PASSED: ${{ needs.repair.result == 'skipped' && needs.test.outputs.passed || needs.retest.outputs.passed }}
           RAN: ${{ needs.repair.result == 'skipped' && needs.test.outputs.ran || needs.retest.outputs.ran }}

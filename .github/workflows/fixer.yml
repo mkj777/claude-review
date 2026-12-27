@@ -87,12 +87,13 @@ jobs:
         if: inputs.patch != ''
         env:
           PATCH: ${{ inputs.patch }}
-          RESULT: ${{ inputs.result }}
           LOG: ${{ inputs.log }}
         run: |
           base64 -d <<< "$PATCH" | gunzip | git apply --binary
           cd "$RUNNER_TEMP/review"
-          printf '%s\n' "$RESULT" > first-result.json
+          jq -j . > first-result.json <<'RESULT_END'
+          ${{ toJSON(inputs.result) }}
+          RESULT_END
           printf '%s\n' "$LOG" > test.log
           cat > again.md <<'AGAIN'
           The changes of your first turn are in the working tree already (`git diff` shows them), but tests failed with them, so nothing is pushed yet.

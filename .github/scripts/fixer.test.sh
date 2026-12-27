@@ -65,10 +65,20 @@ make_patch() {
   (cd "$T/fixer" && git checkout -q feature && bash -c "$1" && git add -A && git diff --cached --binary --no-renames HEAD | gzip -9n | base64 -w0)
 }
 
+# step FILE NAME: the script of one step of a workflow.
+step() { awk -v name="      - name: $2" '$0 == name { step = 1 } step && on { if (!/^          / && NF) exit; sub(/^          /, ""); print } step && /^        run: \|$/ { on = 1 }' "$here/../workflows/$1"; }
+# filled SCRIPT JSON: that script with this in place of the toJSON(), as GitHub does it.
+filled() { printf '%s\n' "$2" > "$T/json"; sed -e "/toJSON(/{r $T/json" -e 'd}' <<< "$1"; }
+take_report=$(step review.yml "Take the report")
+
 run_push() {
   (
     cd "$T/work"
-    export PATCH="$1" LEFT="${LEFT-$none_left}" LEFT_FIRST="${LEFT_FIRST-}" RESULT="${RESULT-$one_change}" OUTCOME="${OUTCOME:-success}" PASSED="${PASSED-true}" RAN="${RAN-$all_ran}" TESTED_ON=some-runner
+    result=${RESULT-$one_change}
+    unset RESULT
+    filled "$take_report" "$(printf '%s' "$result" | jq -Rs .)" > "$T/take"
+    RUNNER_TEMP="$T" bash -e "$T/take"
+    export PATCH="$1" LEFT="${LEFT-$none_left}" LEFT_FIRST="${LEFT_FIRST-}" RESULT_FILE="$T/fixer-result.json" OUTCOME="${OUTCOME:-success}" PASSED="${PASSED-true}" RAN="${RAN-$all_ran}" TESTED_ON=some-runner
     export BRANCH="${BRANCH:-feature}" DEFAULT_BRANCH=main PR=1 GITHUB_REPOSITORY=o/r REMOTE_URL="$T/remote.git" GITHUB_STEP_SUMMARY="$T/summary" GITHUB_OUTPUT="$T/push-output"
     rm -rf "$T/scripts-copy" "$T/push-output"
     cp -r "$here" "$T/scripts-copy"
@@ -310,6 +320,29 @@ patch=$(make_patch 'echo changed > docs/a.txt')
 rm -f "$T/sizes"
 RESULT=$(jq -nc '{changed: [{text: "one thing", files: ["docs/a.txt"]}], open: [range(200) | "open \(.) " + "x" * 450], beyond: []}') run_push "$patch"
 check "a long report becomes several comments that GitHub takes, and no line is lost" '! unchanged && [ "$(grep -c "^- open [0-9]* x*$" "$T/comments")" = 200 ] && [ "$(wc -l < "$T/sizes")" -gt 1 ] && [ "$(sort -n "$T/sizes" | tail -n 1)" -le 60000 ]'
+
+fresh
+patch=$(make_patch 'echo changed > docs/a.txt')
+RESULT=$(jq -nc '{changed: [{text: "one thing", files: ["docs/a.txt"]}], open: [range(700) | "open \(.) " + "x" * 450], beyond: []}') run_push "$patch"
+check "a report over 128 KiB: the change is pushed, and no line is lost" '! unchanged && [ "$(wc -c < "$T/fixer-result.json")" -gt 300000 ] && [ "$(grep -c "^- open [0-9]* x*$" "$T/comments")" = 700 ] && [ "$(sort -n "$T/sizes" | tail -n 1)" -le 60000 ]'
+fresh
+RESULT=$(jq -nc '{changed: [], open: ["one\nRESULT_END\ntouch \(env.STUB_DIR)/ran $(touch \(env.STUB_DIR)/ran)"], beyond: []}') run_push ""
+check "text that looks like the end of the here-document stays text" '[ ! -e "$T/ran" ] && section "Still open:" | has "RESULT_END touch"'
+RESULT="" run_push ""
+check "a fixer that returned nothing did not finish" 'tail -n 1 "$T/comments" | has "did not finish"'
+filled "$take_report" null > "$T/take"
+RUNNER_TEMP="$T" bash -e "$T/take"
+check "nor did one that has no output at all" '[ ! -s "$T/fixer-result.json" ]'
+
+# first_turn RESULT PATCH: runs the step that shows the second turn what the first one did.
+first_turn() {
+  fresh
+  rm -rf "$T/second" && mkdir -p "$T/second/review"
+  filled "$(step fixer.yml "The first turn")" "$(printf '%s' "$1" | jq -Rs .)" > "$T/first"
+  (cd "$T/work" && RUNNER_TEMP="$T/second" PATCH=$2 LOG="the log" bash -e "$T/first")
+}
+long=$(jq -nc '{changed: [], open: [range(700) | "x" * 450], beyond: []}')
+check "the second turn gets a report over 128 KiB, the log and the change" 'first_turn "$long" "$patch" && [ "$(cat "$T/second/review/first-result.json")" = "$long" ] && grep -qx "the log" "$T/second/review/test.log" && grep -q "second\|again\|first turn" "$T/second/review/again.md" && grep -qx changed "$T/work/docs/a.txt"'
 
 # test_setup EDITS: a checkout as in fixer-test.yml, with the patch of the edits applied; leaves the outputs in $out.
 test_setup() {

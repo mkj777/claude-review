@@ -2,7 +2,7 @@
 # Runs in the job `push`, on a fresh runner without the model, in a checkout of the reviewed commit.
 # Applies the fixer's patch, refuses it on anything doubtful, and only then commits and pushes it.
 # After a push it hands on the step outputs `pushed` (the commit) and `verdict` (of fixer-report.sh).
-# Env: PATCH LEFT RESULT OUTCOME, LEFT_FIRST (the first turn's LEFT if there was a second one), PASSED RAN (of fixer-test.sh for exactly this patch), TESTED_ON, SECRET FIXER BRANCH DEFAULT_BRANCH PR GITHUB_REPOSITORY; REMOTE_URL only in tests.
+# Env: PATCH LEFT OUTCOME, RESULT_FILE (what the fixer returned), LEFT_FIRST (the first turn's LEFT if there was a second one), PASSED RAN (of fixer-test.sh for exactly this patch), TESTED_ON, SECRET FIXER BRANCH DEFAULT_BRANCH PR GITHUB_REPOSITORY; REMOTE_URL only in tests.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
@@ -16,7 +16,7 @@ say() {
   for page in "$pages"/*; do gh pr comment "$PR" -R "$GITHUB_REPOSITORY" --body-file "$page"; done
   printf '### Fixer\n\n%s\n' "$1" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 }
-report() { PUSHED="${1:-}" LEFT="$LEFT" OUTCOME="$OUTCOME" RESULT="$RESULT" bash "$here/fixer-report.sh" "${2:-report}"; }
+report() { PUSHED="${1:-}" LEFT="$LEFT" OUTCOME="$OUTCOME" RESULT_FILE="$RESULT_FILE" bash "$here/fixer-report.sh" "${2:-report}"; }
 ran() {
   if unsafe <<< "$RAN"; then echo "- The output is not shown, as it may contain a token."; else clean <<< "$RAN" | head -n 30 | sed 's/^/- /'; fi
 }
@@ -34,7 +34,7 @@ if [ -z "${SECRET:-}" ] || [ -z "${FIXER:-}" ]; then
   exit 1
 fi
 
-if [ "${OUTCOME:-}" != success ] || [ -z "${RESULT:-}" ]; then
+if [ "${OUTCOME:-}" != success ] || [ ! -s "${RESULT_FILE:-}" ]; then
   say "The fixer did not finish; nothing was pushed. Treat every finding as open."
   exit 0
 fi

@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Prints what the fixer reported, cleaned like every text of the model, checked against what was pushed.
 # With the argument `verdict` it prints one word instead: `open` (findings are left), `beyond` (none, but the user should look at something first) or `settled`.
-# Env: RESULT OUTCOME, LEFT (the output `left` of fixer-patch.sh), PUSHED (a file with the pushed names, NUL-separated; none if nothing was pushed).
+# Env: RESULT_FILE (what the fixer returned) OUTCOME, LEFT (the output `left` of fixer-patch.sh), PUSHED (a file with the pushed names, NUL-separated; none if nothing was pushed).
 set -uo pipefail
 . "$(dirname "$0")/lib.sh"
 all_open() { if [ "$mode" = verdict ]; then echo open; else echo "$1"; fi; exit 0; }
 mode=${1:-report}
+RESULT=$(cat "${RESULT_FILE:-/dev/null}")
 
 if [ "${OUTCOME:-}" != success ] || [ -z "${RESULT:-}" ]; then
   all_open "The fixer did not finish; treat every finding as open."
