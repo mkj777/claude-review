@@ -18,7 +18,7 @@ on:
         type: string
         default: ubuntu-latest
       size:
-        description: How thorough a review is and how much it may cost - small, normal, large or deep (README.md). A label such as review-deep changes it for one pull request.
+        description: How thorough a review is and how much it may cost - normal, large or deep (README.md). A label such as review-deep changes it for one pull request.
         type: string
         default: normal
     secrets:
@@ -134,7 +134,7 @@ jobs:
 
             1. Read CLAUDE.md, or README.md if there is none, and REVIEW.md if it exists. See what changed with `git diff --stat ${{ github.event.pull_request.base.sha }}...${{ needs.start.outputs.head }}`.
             2. Find defects.
-               - Up to about 300 changed lines, or without agents: read the diff yourself.
+               - Up to about 300 changed lines: read the diff yourself.
                - More: split what needs a review into parts that belong together, and let one agent read each part. Keep about a third of your agents for step 3. Look yourself at how the parts work together: callers of what changed, data that passes from one part to another, and what the change forgot.
             3. Merge findings with the same cause. Then try to disprove each one against the code: fresh agents do that if you have any left, otherwise you. Drop a finding that is disproved or that nobody can show in the code.
             4. Return every finding that is left. There is no limit to their number.

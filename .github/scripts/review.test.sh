@@ -66,14 +66,14 @@ check "without the token none runs, and the reason is handed on" '[ "$out" = "$(
 STUB_HEAD=null start ""
 check "without a head commit none runs" '! runs'
 
-check "every size has its agents, their model and its effort" '[ "$(for size in small normal large deep; do SIZE=$size start ""; sed -n "s/^\(agents\|model\|effort\)=//p" <<< "$out" | xargs; done)" = "$(printf "%s\n" "0 claude-opus-5-6 medium" "3 claude-sonnet-5-5 medium" "3 claude-opus-5-6 medium" "10 claude-opus-5-6 high")" ]'
-# agents SIZE LABELS: how many agents a review may start.
-agents() { SIZE=$1 STUB_LABELS=$2 start ""; sed -n 's/^agents=//p' <<< "$out"; }
-check "a repository that names no size gets a normal review" '[ "$(agents "" "")" = 3 ]'
-check "an unknown size is normal, never more" '[ "$(agents huge "")" = 3 ] && SIZE=huge start "" && grep -qx size=normal <<< "$out" && grep -qx model=claude-sonnet-5-5 <<< "$out" && grep -q "size huge is unknown" "$T/err"'
-check "a label counts more than the repository, in both directions" '[ "$(agents deep "\nbug\nreview-small") $(agents deep "\nreview-normal") $(agents small "\nreview-deep")" = "0 3 10" ]'
-check "of two labels the larger counts" '[ "$(agents normal "\nreview-deep\nreview-small")" = 10 ]'
-check "the label for another review is no size" '[ "$(agents small "\nreview-again")" = 0 ]'
+check "every size has its agents, their model and its effort" '[ "$(for size in normal large deep; do SIZE=$size start ""; sed -n "s/^\(agents\|model\|effort\)=//p" <<< "$out" | xargs; done)" = "$(printf "%s\n" "3 claude-sonnet-5-6 medium" "5 claude-opus-5-6 medium" "10 claude-opus-5-6 high")" ]'
+# size SIZE LABELS: the size of a review in a repository of that size, with these labels on the pull request.
+size() { SIZE=$1 STUB_LABELS=$2 start ""; sed -n 's/^size=//p' <<< "$out"; }
+check "a repository that names no size gets a normal review" '[ "$(size "" "")" = normal ]'
+check "an unknown size is normal, never more" 'SIZE=huge start "" && grep -qx size=normal <<< "$out" && grep -qx agents=3 <<< "$out" && grep -q "size huge is unknown" "$T/err"'
+check "a label counts more than the repository, in both directions" '[ "$(size deep "\nbug\nreview-normal") $(size normal "\nreview-large") $(size large "\nreview-deep")" = "normal large deep" ]'
+check "of two labels the larger counts" '[ "$(size normal "\nreview-deep\nreview-large")" = deep ]'
+check "the label for another review is no size" '[ "$(size large "\nreview-again")" = large ]'
 
 # allowed MAX STARTS: how many of that many agents may start when all ask at once.
 allowed() {
@@ -86,7 +86,7 @@ allowed() {
 }
 check "of 12 agents that start at once, 3 may" '[ "$(allowed 3 12)" -eq 3 ]'
 check "with fewer than allowed, all may" '[ "$(allowed 10 5)" -eq 5 ]'
-check "a small review starts none, and Claude is told to do it itself" '[ "$(allowed 0 1)" -eq 0 ] && grep -q "Do the rest yourself" "$T/refused"'
+check "with none left, Claude is told to do it itself" '[ "$(allowed 0 1)" -eq 0 ] && grep -q "Do the rest yourself" "$T/refused"'
 check "the refusal is exit code 2, the only one that stops a start" 'bash "$here/agent-slot.sh" 0 "$T/agents" 2> /dev/null; [ $? -eq 2 ]'
 
 # comment LOG [RESULT]: the comment for a run that left these messages, through both scripts.

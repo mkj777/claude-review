@@ -2,7 +2,7 @@
 # Runs in the job `start`, without a model: decides whether a review runs and on which commit.
 # Prints the step outputs `run`, `head`, `fixer`, `size`, `agents` (how many the review may start), `model` (theirs), `effort` (of the whole review), `merge` (true: reviewed before, only the merge of `head` is left)
 # and, if a review that was due cannot run, `reason`.
-# Env: SET (the label this run started with, if any), ACTOR (who set it), SEEN (the head commit at that time), LABEL MERGE_LABEL, SIZE (of the repository: small, normal, large or deep), HAS_TOKEN HAS_FIXER, PR, GITHUB_REPOSITORY.
+# Env: SET (the label this run started with, if any), ACTOR (who set it), SEEN (the head commit at that time), LABEL MERGE_LABEL, SIZE (of the repository: normal, large or deep), HAS_TOKEN HAS_FIXER, PR, GITHUB_REPOSITORY.
 set -euo pipefail
 
 skip() {
@@ -48,17 +48,15 @@ head=$(head -n 1 <<< "$pull")
 
 # A label on the pull request counts more than the size of the repository; of several labels, the largest.
 size=${SIZE:-normal}
-for label in small normal large deep; do
+for label in normal large deep; do
   if grep -qxF -e "review-$label" <<< "$pull"; then size=$label; fi
 done
-agents=3 model=claude-opus-5-6 effort=medium
 case "$size" in
-  small) agents=0 ;;
-  normal) model=claude-sonnet-5-5 ;;
-  large) ;;
-  deep) agents=10 effort=high ;;
+  normal) agents=3 model=claude-sonnet-5-6 effort=medium ;;
+  large) agents=5 model=claude-opus-5-6 effort=medium ;;
+  deep) agents=10 model=claude-opus-5-6 effort=high ;;
   *)
-    echo "::warning title=claude-review::The size $size is unknown, so this review is normal. There are small, normal, large and deep." >&2
-    size=normal model=claude-sonnet-5-5 ;;
+    echo "::warning title=claude-review::The size $size is unknown, so this review is normal. There are normal, large and deep." >&2
+    size=normal agents=3 model=claude-sonnet-5-6 effort=medium ;;
 esac
 printf 'run=true\nhead=%s\nfixer=%s\nsize=%s\nagents=%s\nmodel=%s\neffort=%s\n' "$head" "${HAS_FIXER:-false}" "$size" "$agents" "$model" "$effort"

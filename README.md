@@ -17,15 +17,14 @@ Ein weiteres Review startet nur das Label `review-again`, auch an einem Entwurf.
 
 | Größe | Agenten | Effort | Wofür |
 |---|---|---|---|
-| `small` | keine | `medium` | Projekte, bei denen es nicht so darauf ankommt |
-| `normal` | höchstens 3 auf Sonnet 5.5 | `medium` | Standard |
-| `large` | höchstens 3 auf Opus 5.6 | `medium` | Wichtigeres |
+| `normal` | höchstens 3 auf Sonnet 5.6 | `medium` | Standard |
+| `large` | höchstens 5 auf Opus 5.6 | `medium` | Wichtigeres |
 | `deep` | höchstens 10 auf Opus 5.6 | `high` | Kritisches, das wirklich genau geprüft werden soll |
 
 Geleitet wird jedes Review von Opus 5.6. Es liest kleine Änderungen selbst und startet Agenten nur, wenn sie sich lohnen; `deep` nutzt sie bei größeren Änderungen immer.
 
-- **Für ein Repo:** `size: small` unter `with:` in seiner `claude-review.yml`. Ohne Angabe gilt `normal`.
-- **Für einen PR:** das Label `review-small`, `review-normal`, `review-large` oder `review-deep`, gesetzt vor „Ready for review“. Es zählt mehr als die Größe des Repos.
+- **Für ein Repo:** `size: large` unter `with:` in seiner `claude-review.yml`. Ohne Angabe gilt `normal`.
+- **Für einen PR:** das Label `review-normal`, `review-large` oder `review-deep`, gesetzt vor „Ready for review“. Es zählt mehr als die Größe des Repos.
 
 Die Zahl gilt für das ganze Review und ist fest: Jeder weitere Agent wird abgelehnt, auch bei einem riesigen PR. Wie viele es waren, steht in der Zusammenfassung des Laufs unter „Actions“.
 
@@ -57,7 +56,7 @@ Das setzt die Tokens und die Labels und öffnet einen Entwurf-PR mit einer klein
 | `--by-label` | Kein Review von selbst, nur auf das Label `review-again` oder `auto-merge` hin. Hier zuerst „ready“, dann das Label |
 | `--check "pnpm test"` | Was vor dem Push des Fixers bestehen muss, wenn es kein `scripts/check.sh` gibt |
 | `--tests-on windows-latest` | Wo das läuft, sonst Linux |
-| `--size small` | Wie groß ein Review wird, sonst `normal` |
+| `--size large` | Wie groß ein Review wird, sonst `normal` |
 
 Ausschalten: `gh workflow disable claude-review.yml -R mkj777/REPO`. Wieder an geht es mit demselben `on`-Befehl.
 
