@@ -4,7 +4,7 @@ const usage = `node connect.mjs on OWNER/REPO [options]   opens a draft pull req
     --by-label            a review runs only when the label review-again is set, never by itself
     --check "COMMAND"     what must pass before the fixer pushes (default: bash scripts/check.sh)
     --tests-on RUNNER     where that runs (default: ubuntu-latest)
-    --size SIZE           small, normal or deep: how many agents a review may start (default: normal)
+    --size SIZE           small, normal, large or deep: how thorough a review is (default: normal)
 node connect.mjs tokens                    asks for the two tokens and sets them in every connected repository
 node connect.mjs print [options]           prints the file that "on" adds`;
 
@@ -27,9 +27,10 @@ const TOKENS = {
 const LABELS = {
   "review-again": ["5319e7", "Starts another review of this pull request"],
   "auto-merge": ["0e8a16", "Merges this pull request once the review is settled and all checks are green"],
-  "review-small": ["c5def5", "The review of this pull request starts no agents"],
-  "review-normal": ["c5def5", "The review of this pull request starts up to 3 agents"],
-  "review-deep": ["c5def5", "The review of this pull request starts up to 10 agents"],
+  "review-small": ["c5def5", "Review by one Claude, without agents"],
+  "review-normal": ["c5def5", "Review with up to 3 agents on Sonnet"],
+  "review-large": ["c5def5", "Review with up to 3 agents on Opus"],
+  "review-deep": ["c5def5", "Review with up to 10 agents on Opus at high effort"],
 };
 
 const die = (text) => { console.error(text); process.exit(1); };
@@ -143,7 +144,7 @@ const { values, positionals: [command, repo, ...rest] } = parseArgs({
   allowPositionals: true,
   options: { "by-label": { type: "boolean" }, check: { type: "string" }, "tests-on": { type: "string" }, size: { type: "string" } },
 });
-if (![undefined, "small", "normal", "deep"].includes(values.size)) die(usage);
+if (![undefined, "small", "normal", "large", "deep"].includes(values.size)) die(usage);
 if (command === "on" && /^[\w.-]+\/[\w.-]+$/.test(repo ?? "") && !rest.length) on(repo, values);
 else if (command === "tokens" && !repo) await tokens();
 else if (command === "print" && !repo) process.stdout.write(caller(values));

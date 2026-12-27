@@ -66,11 +66,11 @@ check "without the token none runs, and the reason is handed on" '[ "$out" = "$(
 STUB_HEAD=null start ""
 check "without a head commit none runs" '! runs'
 
+check "every size has its agents, their model and its effort" '[ "$(for size in small normal large deep; do SIZE=$size start ""; sed -n "s/^\(agents\|model\|effort\)=//p" <<< "$out" | xargs; done)" = "$(printf "%s\n" "0 claude-opus-5-6 medium" "3 claude-sonnet-5-5 medium" "3 claude-opus-5-6 medium" "10 claude-opus-5-6 high")" ]'
 # agents SIZE LABELS: how many agents a review may start.
 agents() { SIZE=$1 STUB_LABELS=$2 start ""; sed -n 's/^agents=//p' <<< "$out"; }
-check "the size of the repository decides about the agents" '[ "$(agents small "") $(agents normal "") $(agents deep "")" = "0 3 10" ]'
 check "a repository that names no size gets a normal review" '[ "$(agents "" "")" = 3 ]'
-check "an unknown size is normal, never more" '[ "$(agents huge "")" = 3 ] && SIZE=huge start "" && grep -qx size=normal <<< "$out" && grep -q "size huge is unknown" "$T/err"'
+check "an unknown size is normal, never more" '[ "$(agents huge "")" = 3 ] && SIZE=huge start "" && grep -qx size=normal <<< "$out" && grep -qx model=claude-sonnet-5-5 <<< "$out" && grep -q "size huge is unknown" "$T/err"'
 check "a label counts more than the repository, in both directions" '[ "$(agents deep "\nbug\nreview-small") $(agents deep "\nreview-normal") $(agents small "\nreview-deep")" = "0 3 10" ]'
 check "of two labels the larger counts" '[ "$(agents normal "\nreview-deep\nreview-small")" = 10 ]'
 check "the label for another review is no size" '[ "$(agents small "\nreview-again")" = 0 ]'

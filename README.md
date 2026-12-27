@@ -15,14 +15,17 @@ Ein weiteres Review startet nur das Label `review-again`, auch an einem Entwurf.
 
 ## Wie groß ein Review wird
 
-| Größe | Agenten | Wofür |
-|---|---|---|
-| `small` | keine, ein Claude liest allein | Projekte, bei denen es nicht so darauf ankommt |
-| `normal` | höchstens 3 | Standard |
-| `deep` | höchstens 10 | Kritisches, das wirklich genau geprüft werden soll |
+| Größe | Agenten | Effort | Wofür |
+|---|---|---|---|
+| `small` | keine | `medium` | Projekte, bei denen es nicht so darauf ankommt |
+| `normal` | höchstens 3 auf Sonnet 5.5 | `medium` | Standard |
+| `large` | höchstens 3 auf Opus 5.6 | `medium` | Wichtigeres |
+| `deep` | höchstens 10 auf Opus 5.6 | `high` | Kritisches, das wirklich genau geprüft werden soll |
+
+Geleitet wird jedes Review von Opus 5.6. Es liest kleine Änderungen selbst und startet Agenten nur, wenn sie sich lohnen; `deep` nutzt sie bei größeren Änderungen immer.
 
 - **Für ein Repo:** `size: small` unter `with:` in seiner `claude-review.yml`. Ohne Angabe gilt `normal`.
-- **Für einen PR:** das Label `review-small`, `review-normal` oder `review-deep`, gesetzt vor „Ready for review“. Es zählt mehr als die Größe des Repos.
+- **Für einen PR:** das Label `review-small`, `review-normal`, `review-large` oder `review-deep`, gesetzt vor „Ready for review“. Es zählt mehr als die Größe des Repos.
 
 Die Zahl gilt für das ganze Review und ist fest: Jeder weitere Agent wird abgelehnt, auch bei einem riesigen PR. Wie viele es waren, steht in der Zusammenfassung des Laufs unter „Actions“.
 

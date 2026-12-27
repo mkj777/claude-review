@@ -18,7 +18,7 @@ on:
         type: string
         default: ubuntu-latest
       size:
-        description: How much a review may cost, by the agents it may start. small is none, normal up to 3, deep up to 10. The labels review-small, review-normal and review-deep change it for one pull request.
+        description: How thorough a review is and how much it may cost - small, normal, large or deep (README.md). A label such as review-deep changes it for one pull request.
         type: string
         default: normal
     secrets:
@@ -56,6 +56,8 @@ jobs:
       fixer: ${{ steps.start.outputs.fixer }}
       size: ${{ steps.start.outputs.size }}
       agents: ${{ steps.start.outputs.agents }}
+      model: ${{ steps.start.outputs.model }}
+      effort: ${{ steps.start.outputs.effort }}
       reason: ${{ steps.start.outputs.reason }}
       merge: ${{ steps.start.outputs.merge }}
     steps:
@@ -116,6 +118,10 @@ jobs:
           CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"
           # Agents start no agents. The hook below counts the starts of agents, but not those of a workflow, so there are none (--disallowedTools).
           CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH: "1"
+          # The size decides about the model of the agents, not Claude.
+          CLAUDE_CODE_SUBAGENT_MODEL: ${{ needs.start.outputs.model }}
+          CLAUDE_CODE_SUBAGENT_MODEL_FORCE: "1"
+          CLAUDE_CODE_SUBAGENT_EFFORT: ${{ needs.start.outputs.effort }}
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
@@ -135,7 +141,7 @@ jobs:
 
             How to work with agents:
             - Start all agents of a step in one message, so that they run at the same time.
-            - An agent knows nothing of this. Give it the diff command with the paths of its part, what the pull request is about, and all rules below. Do not set `model`: it runs on yours.
+            - An agent knows nothing of this. Give it the diff command with the paths of its part, what the pull request is about, and all rules below.
             - If an agent fails or returns nothing useful, do its part yourself. Never call a part clean that nobody read.
 
             Rules, for you and for every agent:
@@ -150,7 +156,7 @@ jobs:
             - Never add a signature, "Generated with Claude Code", links to a session or job, or any other advertising to the summary or a finding.
           claude_args: |
             --model claude-opus-5-6
-            --effort medium
+            --effort ${{ needs.start.outputs.effort }}
             --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*)"
             --disallowedTools "Read(//proc/**),Workflow"
             --json-schema '{"type":"object","additionalProperties":false,"required":["summary","findings"],"properties":{"summary":{"type":"string"},"findings":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["path","line","body"],"properties":{"path":{"type":"string"},"line":{"type":"integer","minimum":1},"body":{"type":"string"}}}}}}'
