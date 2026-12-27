@@ -293,7 +293,8 @@ check "second turn: a path left out twice is named once" 'LEFT_FIRST="$first" pu
 handover : :
 check "second turn that took all back: nothing is pushed, the first turn's path is named" 'LEFT_FIRST="$first" push_handover && unchanged && grep -q "Nothing was pushed" "$T/comments" && section "Left out" | has "^- .github/w.yml"'
 
-handover : 'head -c 80000 /dev/urandom > docs/a.txt'
+# Bytes that hardly pack, but the same in every run: about one in 200 random files contains the beginning of a token by chance, and such a patch is refused.
+handover : 'LC_ALL=C awk "BEGIN { x = 1; for (i = 0; i < 80000; i++) { x = x * 16807 % 2147483647; printf \"%c\", x % 256 } }" > docs/a.txt'
 check "a patch just under the limit is pushed" '[ "$(sed -n "s/^patch=//p" <<< "$out" | wc -c)" -gt 90000 ] && push_handover && [ "$(pushed_files)" = "docs/a.txt " ]'
 
 handover : 'for i in $(seq 8000); do echo "const value_$i = compute(value_$((i - 1)), options);"; done > docs/a.txt'

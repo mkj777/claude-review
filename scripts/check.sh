@@ -27,7 +27,7 @@ callers() {
 linux() {
   case "$(uname -s)" in
     MINGW* | MSYS*)
-      docker build -q -t claude-review-check - <<< $'FROM ubuntu:24.04\nRUN apt-get update && apt-get install -y --no-install-recommends git jq' > /dev/null \
+      docker build -q -t claude-review-check - <<< $'FROM ubuntu:26.04\nRUN apt-get update && apt-get install -y --no-install-recommends git jq' > /dev/null \
         && box claude-review-check bash "$1" ;;
     *) bash "$1" ;;
   esac
