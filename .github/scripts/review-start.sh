@@ -54,7 +54,7 @@ done
 case "$size" in
   small) agents=0 ;;
   normal) agents=3 ;;
-  deep) agents=20 ;;
+  deep) agents=10 ;;
   *)
     echo "::warning title=claude-review::The size $size is unknown, so this review is normal. There are small, normal and deep." >&2
     agents=3 ;;

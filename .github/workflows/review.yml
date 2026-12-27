@@ -18,7 +18,7 @@ on:
         type: string
         default: ubuntu-latest
       size:
-        description: How much a review may cost, by the agents it may start. small is none, normal up to 3, deep up to 20. The labels review-small, review-normal and review-deep change it for one pull request.
+        description: How much a review may cost, by the agents it may start. small is none, normal up to 3, deep up to 10. The labels review-small, review-normal and review-deep change it for one pull request.
         type: string
         default: normal
     secrets:

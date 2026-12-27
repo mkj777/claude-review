@@ -29,7 +29,7 @@ const LABELS = {
   "auto-merge": ["0e8a16", "Merges this pull request once the review is settled and all checks are green"],
   "review-small": ["c5def5", "The review of this pull request starts no agents"],
   "review-normal": ["c5def5", "The review of this pull request starts up to 3 agents"],
-  "review-deep": ["c5def5", "The review of this pull request starts up to 20 agents"],
+  "review-deep": ["c5def5", "The review of this pull request starts up to 10 agents"],
 };
 
 const die = (text) => { console.error(text); process.exit(1); };
