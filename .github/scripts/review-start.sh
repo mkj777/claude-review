@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Runs in the job `start`, without a model: decides whether a review runs and on which commit.
-# Prints the step outputs `run`, `head`, `fixer`, `merge` (true: reviewed before, only the merge of `head` is left)
+# Prints the step outputs `run`, `head`, `fixer`, `agents` (how many the review may start), `merge` (true: reviewed before, only the merge of `head` is left)
 # and, if a review that was due cannot run, `reason`.
-# Env: SET (the label this run started with, if any), ACTOR (who set it), SEEN (the head commit at that time), LABEL MERGE_LABEL, HAS_TOKEN HAS_FIXER, PR, GITHUB_REPOSITORY.
+# Env: SET (the label this run started with, if any), ACTOR (who set it), SEEN (the head commit at that time), LABEL MERGE_LABEL, SIZE (of the repository: small, normal or deep), HAS_TOKEN HAS_FIXER, PR, GITHUB_REPOSITORY.
 set -euo pipefail
 
 skip() {
@@ -42,6 +42,21 @@ if [ "${HAS_TOKEN:-}" != true ]; then
   skip "CLAUDE_CODE_OAUTH_TOKEN is not set, no review."
 fi
 
-head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)
+pull=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.head.sha, .labels[].name')
+head=$(head -n 1 <<< "$pull")
 [[ "$head" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::The head commit of the pull request is unknown." >&2; exit 1; }
-printf 'run=true\nhead=%s\nfixer=%s\n' "$head" "${HAS_FIXER:-false}"
+
+# A label on the pull request counts more than the size of the repository; of several labels, the largest.
+size=${SIZE:-normal}
+for label in small normal deep; do
+  if grep -qxF -e "review-$label" <<< "$pull"; then size=$label; fi
+done
+case "$size" in
+  small) agents=0 ;;
+  normal) agents=3 ;;
+  deep) agents=20 ;;
+  *)
+    echo "::warning title=claude-review::The size $size is unknown, so this review is normal. There are small, normal and deep." >&2
+    agents=3 ;;
+esac
+printf 'run=true\nhead=%s\nfixer=%s\nagents=%s\n' "$head" "${HAS_FIXER:-false}" "$agents"

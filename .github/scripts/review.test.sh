@@ -22,7 +22,7 @@ case "$*" in
     echo https://example.com/review ;;
   *"/reviews "*) [ "${STUB_REVIEWS:-}" != error ] || exit 1; printf '%s' "${STUB_REVIEWS:-}" ;;
   *"/pulls/7 --jq .state"*) printf '%b\n' "${STUB_NOW-open}" ;;
-  *"/pulls/7 "*) echo "${STUB_HEAD-0123456789abcdef0123456789abcdef01234567}" ;;
+  *"/pulls/7 "*) printf '%b\n' "${STUB_HEAD-0123456789abcdef0123456789abcdef01234567}${STUB_LABELS:-}" ;;
 esac
 STUB
 printf '#!/usr/bin/env bash\necho "$1" >> "$STUB_DIR/slept"\n' > "$T/bin/sleep"
@@ -64,6 +64,29 @@ HAS_TOKEN=false start ""
 check "without the token none runs, and the reason is handed on" '[ "$out" = "$(printf "reason=no-token\nrun=false")" ]'
 STUB_HEAD=null start ""
 check "without a head commit none runs" '! runs'
+
+# agents SIZE LABELS: how many agents a review may start.
+agents() { SIZE=$1 STUB_LABELS=$2 start ""; sed -n 's/^agents=//p' <<< "$out"; }
+check "the size of the repository decides about the agents" '[ "$(agents small "") $(agents normal "") $(agents deep "")" = "0 3 20" ]'
+check "a repository that names no size gets a normal review" '[ "$(agents "" "")" = 3 ]'
+check "an unknown size is normal, never more" '[ "$(agents huge "")" = 3 ] && agents huge "" > /dev/null && grep -q "size huge is unknown" "$T/err"'
+check "a label counts more than the repository, in both directions" '[ "$(agents deep "\nbug\nreview-small") $(agents deep "\nreview-normal") $(agents small "\nreview-deep")" = "0 3 20" ]'
+check "of two labels the larger counts" '[ "$(agents normal "\nreview-deep\nreview-small")" = 20 ]'
+check "the label for another review is no size" '[ "$(agents small "\nreview-again")" = 0 ]'
+
+# allowed MAX STARTS: how many of that many agents may start when all ask at once.
+allowed() {
+  rm -rf "$T/agents" "$T/allowed"
+  for ((n = 0; n < $2; n++)); do
+    { if bash "$here/agent-slot.sh" "$1" "$T/agents" 2> "$T/refused"; then echo yes >> "$T/allowed"; fi; } &
+  done
+  wait
+  if [ -e "$T/allowed" ]; then wc -l < "$T/allowed"; else echo 0; fi
+}
+check "of 12 agents that start at once, 3 may" '[ "$(allowed 3 12)" -eq 3 ]'
+check "with fewer than allowed, all may" '[ "$(allowed 20 5)" -eq 5 ]'
+check "a small review starts none, and Claude is told to do it itself" '[ "$(allowed 0 1)" -eq 0 ] && grep -q "Do the rest yourself" "$T/refused"'
+check "the refusal is exit code 2, the only one that stops a start" 'bash "$here/agent-slot.sh" 0 "$T/agents" 2> /dev/null; [ $? -eq 2 ]'
 
 # comment LOG [RESULT]: the comment for a run that left these messages, through both scripts.
 comment() {
