@@ -21,7 +21,7 @@ mkdir "$T/bin"
 cat > "$T/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 case "$1 $2" in
-  "pr comment") while [ $# -gt 0 ]; do [ "$1" = --body ] && printf '%s\n' "$2" >> "$STUB_DIR/comments"; shift; done ;;
+  "pr comment") while [ $# -gt 0 ]; do [ "$1" = --body-file ] && cat "$2" >> "$STUB_DIR/comments" && wc -c < "$2" >> "$STUB_DIR/sizes"; shift; done ;;
   "api repos/"*) echo "${STUB_PROTECTED:-false}" ;;
 esac
 STUB
@@ -62,7 +62,7 @@ section() { awk -v t="$1" 'index($0, t) == 1 { on = 1; next } /^$/ { on = 0 } on
 make_patch() {
   rm -rf "$T/fixer"
   git clone -q "$T/remote.git" "$T/fixer" 2> /dev/null
-  (cd "$T/fixer" && git checkout -q feature && bash -c "$1" && git add -A && git diff --cached --binary --no-renames HEAD | base64 -w0)
+  (cd "$T/fixer" && git checkout -q feature && bash -c "$1" && git add -A && git diff --cached --binary --no-renames HEAD | gzip -9n | base64 -w0)
 }
 
 run_push() {
@@ -168,7 +168,7 @@ if run_push "$patch"; then bad "a refused push fails the job"; else ok "a refuse
 check "a refused push: the comment names the token as the likely cause, not a moved branch" 'unchanged && grep -q "FIXER_TOKEN has expired" "$T/comments" && ! grep -q "branch moved" "$T/comments"'
 check "a refused push: its output is not shown" '! grep -q "$FIXER" "$T/comments" "$T/out" "$T/summary"'
 
-patch_of() { sed -n 's/^patch=//p' <<< "$1" | base64 -d; }
+patch_of() { sed -n 's/^patch=//p' <<< "$1" | base64 -d | gunzip; }
 left_of() { sed -n 's/^left=//p' <<< "$1"; }
 
 patch_run() {
@@ -293,13 +293,22 @@ check "second turn: a path left out twice is named once" 'LEFT_FIRST="$first" pu
 handover : :
 check "second turn that took all back: nothing is pushed, the first turn's path is named" 'LEFT_FIRST="$first" push_handover && unchanged && grep -q "Nothing was pushed" "$T/comments" && section "Left out" | has "^- .github/w.yml"'
 
-handover : 'head -c 60000 /dev/urandom > docs/a.txt'
+handover : 'head -c 80000 /dev/urandom > docs/a.txt'
 check "a patch just under the limit is pushed" '[ "$(sed -n "s/^patch=//p" <<< "$out" | wc -c)" -gt 90000 ] && push_handover && [ "$(pushed_files)" = "docs/a.txt " ]'
+
+handover : 'for i in $(seq 8000); do echo "const value_$i = compute(value_$((i - 1)), options);"; done > docs/a.txt'
+check "a large change of text is pushed" '[ "$(patch_of "$out" | wc -c)" -gt 300000 ] && push_handover && [ "$(pushed_files)" = "docs/a.txt " ]'
 
 handover : 'head -c 100000 /dev/urandom > docs/a.txt'
 check "a patch over 128 KiB is not handed over" '[ -z "$(sed -n "s/^patch=//p" <<< "$out")" ] && left_of "$out" | jq -e .too_large > /dev/null'
 check "a patch that is too large is refused with a comment" 'push_handover; unchanged && grep -q "too large" "$T/comments" && [ -z "$(section Changed:)" ] && section "Not pushed" | has "one thing"'
 check "the summary of the run says too large" 'grep -q "too large" "$T/summary"'
+
+fresh
+patch=$(make_patch 'echo changed > docs/a.txt')
+rm -f "$T/sizes"
+RESULT=$(jq -nc '{changed: [{text: "one thing", files: ["docs/a.txt"]}], open: [range(200) | "open \(.) " + "x" * 450], beyond: []}') run_push "$patch"
+check "a long report becomes several comments that GitHub takes, and no line is lost" '! unchanged && [ "$(grep -c "^- open [0-9]* x*$" "$T/comments")" = 200 ] && [ "$(wc -l < "$T/sizes")" -gt 1 ] && [ "$(sort -n "$T/sizes" | tail -n 1)" -le 60000 ]'
 
 # test_setup EDITS: a checkout as in fixer-test.yml, with the patch of the edits applied; leaves the outputs in $out.
 test_setup() {

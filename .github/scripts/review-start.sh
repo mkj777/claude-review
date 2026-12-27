@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Runs in the job `start`, without a model: decides whether a review runs and on which commit.
-# Prints the step outputs `run`, `head`, `fixer`, `merge` (true: reviewed before, only the merge of `head` is left)
+# Prints the step outputs `run`, `head`, `fixer`, `size`, `agents` (how many the review may start), `model` (theirs), `effort` (of the whole review), `merge` (true: reviewed before, only the merge of `head` is left)
 # and, if a review that was due cannot run, `reason`.
-# Env: SET (the label this run started with, if any), ACTOR (who set it), SEEN (the head commit at that time), LABEL MERGE_LABEL, HAS_TOKEN HAS_FIXER, PR, GITHUB_REPOSITORY.
+# Env: SET (the label this run started with, if any), ACTOR (who set it), SEEN (the head commit at that time), LABEL MERGE_LABEL, SIZE (of the repository: normal, large or deep), HAS_TOKEN HAS_FIXER, PR, GITHUB_REPOSITORY.
 set -euo pipefail
 
 skip() {
@@ -42,6 +42,21 @@ if [ "${HAS_TOKEN:-}" != true ]; then
   skip "CLAUDE_CODE_OAUTH_TOKEN is not set, no review."
 fi
 
-head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)
+pull=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.head.sha, .labels[].name')
+head=$(head -n 1 <<< "$pull")
 [[ "$head" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::The head commit of the pull request is unknown." >&2; exit 1; }
-printf 'run=true\nhead=%s\nfixer=%s\n' "$head" "${HAS_FIXER:-false}"
+
+# A label on the pull request counts more than the size of the repository; of several labels, the largest.
+size=${SIZE:-normal}
+for label in normal large deep; do
+  if grep -qxF -e "review-$label" <<< "$pull"; then size=$label; fi
+done
+case "$size" in
+  normal) agents=3 model=claude-sonnet-5-6 effort=medium ;;
+  large) agents=5 model=claude-opus-5-6 effort=medium ;;
+  deep) agents=10 model=claude-opus-5-6 effort=high ;;
+  *)
+    echo "::warning title=claude-review::The size $size is unknown, so this review is normal. There are normal, large and deep." >&2
+    size=normal agents=3 model=claude-sonnet-5-6 effort=medium ;;
+esac
+printf 'run=true\nhead=%s\nfixer=%s\nsize=%s\nagents=%s\nmodel=%s\neffort=%s\n' "$head" "${HAS_FIXER:-false}" "$size" "$agents" "$model" "$effort"

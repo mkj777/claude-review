@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs in the job `fix` after the model and prints the step outputs: `patch`, the fixer's changes in base64,
+# Runs in the job `fix` after the model and prints the step outputs: `patch`, the fixer's changes as gzip in base64,
 # and `left`, what is not in it: {"too_large": bool, "paths": [changed files on blocked paths], "more": count}.
 # Env: OUTCOME HEAD_SHA BASE_REF.
 # The model may have written .git/config, .gitattributes and more, so git runs in a fresh repository.
@@ -64,9 +64,12 @@ if [ -s "$fresh/blocked" ]; then
   GIT_LITERAL_PATHSPECS=1 g reset -q --pathspec-from-file="$fresh/blocked" --pathspec-file-nul HEAD
 fi
 
-patch=$(g diff --cached --binary --no-ext-diff --no-textconv --no-renames HEAD | base64 -w0)
+patch=
+if ! g diff --cached --quiet HEAD; then
+  patch=$(g diff --cached --binary --no-ext-diff --no-textconv --no-renames HEAD | gzip -9n | base64 -w0)
+fi
 too_large=false
-# The push job gets the patch as an environment variable, and Linux allows 128 KiB for one.
+# The push job gets the patch as an environment variable, and Linux allows 128 KiB for one. Packed, that is some 400 KB of changed text.
 if [ "${#patch}" -gt 120000 ]; then
   echo "::warning::The fixer's patch is too large to hand over." >&2
   patch=""

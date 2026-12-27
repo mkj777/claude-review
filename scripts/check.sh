@@ -21,7 +21,7 @@ part() {
 
 callers() {
   node connect.mjs print | box "$ACTIONLINT" -color - \
-    && node connect.mjs print --by-label --check $'pnpm lint\npnpm test' --tests-on windows-latest | box "$ACTIONLINT" -color -
+    && node connect.mjs print --by-label --check $'pnpm lint\npnpm test' --tests-on windows-latest --size deep | box "$ACTIONLINT" -color -
 }
 # On Windows these run in a container: the fixer's create file names that it does not allow, and the merge's start many processes, which is slow there.
 linux() {

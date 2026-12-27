@@ -4,6 +4,7 @@ const usage = `node connect.mjs on OWNER/REPO [options]   opens a draft pull req
     --by-label            a review runs only when the label review-again is set, never by itself
     --check "COMMAND"     what must pass before the fixer pushes (default: bash scripts/check.sh)
     --tests-on RUNNER     where that runs (default: ubuntu-latest)
+    --size SIZE           normal, large or deep: how thorough a review is (default: normal)
 node connect.mjs tokens                    asks for the two tokens and sets them in every connected repository
 node connect.mjs print [options]           prints the file that "on" adds`;
 
@@ -21,6 +22,14 @@ const TOKENS = {
     prefix: "github_pat_",
     from: "https://github.com/settings/personal-access-tokens/new?name=claude-review+fixer&expires_in=366&contents=write (All repositories)",
   },
+};
+
+const LABELS = {
+  "review-again": ["5319e7", "Starts another review of this pull request"],
+  "auto-merge": ["0e8a16", "Merges this pull request once the review is settled and all checks are green"],
+  "review-normal": ["c5def5", "Review with up to 3 agents on Sonnet"],
+  "review-large": ["c5def5", "Review with up to 5 agents on Opus"],
+  "review-deep": ["c5def5", "Review with up to 10 agents on Opus at high effort"],
 };
 
 const die = (text) => { console.error(text); process.exit(1); };
@@ -41,7 +50,7 @@ const credential = (action, name, more = "") =>
   run("git", ["-c", "credential.provider=generic", "credential", action], `protocol=https\nhost=claude-review.invalid\nusername=${name}\n${more}\n`);
 const kept = (name) => credential("fill", name).out.match(/^password=(.+)$/m)?.[1];
 
-const caller = ({ "by-label": byLabel, check, "tests-on": testsOn }) => `name: Claude Review
+const caller = ({ "by-label": byLabel, check, "tests-on": testsOn, size }) => `name: Claude Review
 
 # When a review starts is decided here; the review itself, its model and its rules are in ${SHARED}.
 on:
@@ -56,7 +65,7 @@ jobs:
       pull-requests: write
       checks: read
       statuses: read
-${check || testsOn ? "    with:\n" : ""}${check ? `      check: ${JSON.stringify(check)}\n` : ""}${testsOn ? `      tests-on: ${testsOn}\n` : ""}    secrets:
+${check || testsOn || size ? "    with:\n" : ""}${check ? `      check: ${JSON.stringify(check)}\n` : ""}${testsOn ? `      tests-on: ${testsOn}\n` : ""}${size ? `      size: ${size}\n` : ""}    secrets:
       CLAUDE_CODE_OAUTH_TOKEN: \${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       FIXER_TOKEN: \${{ secrets.FIXER_TOKEN }}
 `;
@@ -84,8 +93,7 @@ function on(repo, options) {
   const { default_branch: base } = JSON.parse(gh(["api", `repos/${repo}`]));
   const file = fileOf(repo, FILE);
   setTokens(repo);
-  gh(["label", "create", "review-again", "-R", repo, "--force", "--color", "5319e7", "--description", "Starts another review of this pull request"]);
-  gh(["label", "create", "auto-merge", "-R", repo, "--force", "--color", "0e8a16", "--description", "Merges this pull request once the review is settled and all checks are green"]);
+  for (const [label, [color, description]] of Object.entries(LABELS)) gh(["label", "create", label, "-R", repo, "--force", "--color", color, "--description", description]);
   if (connected(file)) {
     run("gh", ["workflow", "enable", "claude-review.yml", "-R", repo]);
     console.log(`${repo} uses the shared review already.`);
@@ -133,8 +141,9 @@ async function tokens() {
 
 const { values, positionals: [command, repo, ...rest] } = parseArgs({
   allowPositionals: true,
-  options: { "by-label": { type: "boolean" }, check: { type: "string" }, "tests-on": { type: "string" } },
+  options: { "by-label": { type: "boolean" }, check: { type: "string" }, "tests-on": { type: "string" }, size: { type: "string" } },
 });
+if (![undefined, "normal", "large", "deep"].includes(values.size)) die(usage);
 if (command === "on" && /^[\w.-]+\/[\w.-]+$/.test(repo ?? "") && !rest.length) on(repo, values);
 else if (command === "tokens" && !repo) await tokens();
 else if (command === "print" && !repo) process.stdout.write(caller(values));

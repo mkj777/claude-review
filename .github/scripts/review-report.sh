@@ -23,7 +23,6 @@ case "${REASON:-}" in
   no-token) why="the repository secret CLAUDE_CODE_OAUTH_TOKEN is not set ([how to set it]($tokens))." ;;
   auth) why="Claude refused the sign-in with CLAUDE_CODE_OAUTH_TOKEN. It may have expired ([how to renew it]($tokens))." ;;
   api) why="the Claude API was overloaded or had an error." ;;
-  turns) why="it reached its highest number of turns without a result." ;;
   no-log) why="Claude did not start or was stopped, for example by the time limit of the step. Whether the Claude limit is used up is not known." ;;
   no-result) why="Claude returned no result." ;;
   invalid-result) why="its result was not valid." ;;

@@ -8,8 +8,12 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
 g() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
 
+# GitHub takes 65,536 characters in one comment, so a longer text becomes several, cut between two lines.
 say() {
-  gh pr comment "$PR" -R "$GITHUB_REPOSITORY" --body "$1"
+  local pages page
+  pages=$(mktemp -d)
+  printf '%s\n' "$1" | split -C 60000 - "$pages/"
+  for page in "$pages"/*; do gh pr comment "$PR" -R "$GITHUB_REPOSITORY" --body-file "$page"; done
   printf '### Fixer\n\n%s\n' "$1" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 }
 report() { PUSHED="${1:-}" LEFT="$LEFT" OUTCOME="$OUTCOME" RESULT="$RESULT" bash "$here/fixer-report.sh" "${2:-report}"; }
@@ -68,7 +72,7 @@ if jq -e .too_large <<< "$LEFT" > /dev/null; then
 fi
 [ -n "${PATCH:-}" ] || nothing
 
-base64 -d <<< "$PATCH" > "$tmp/fix.patch" || refuse "the patch is not readable"
+base64 -d <<< "$PATCH" | gunzip > "$tmp/fix.patch" 2> /dev/null || refuse "the patch is not readable"
 g apply --index --binary "$tmp/fix.patch" > /dev/null 2>&1 || refuse "the patch does not apply to the reviewed commit"
 
 g diff --cached --name-only -z --no-renames HEAD > "$tmp/all" || refuse "the changed files could not be listed"

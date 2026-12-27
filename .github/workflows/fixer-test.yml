@@ -13,7 +13,7 @@ on:
         type: string
         required: true
       patch:
-        description: The changes of the fixer in base64
+        description: The changes of the fixer, gzip in base64
         type: string
         required: true
       check:

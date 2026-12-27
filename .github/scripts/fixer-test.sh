@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs in fixer-test.yml, on a runner without any secret, as it builds and runs code of the pull request and of the fixer.
-#   fixer-test.sh prepare  commits the patch from the file PATCH_FILE (base64) to the checkout and prints the output `code`
+#   fixer-test.sh prepare  commits the patch from the file PATCH_FILE (gzip in base64) to the checkout and prints the output `code`
 #   fixer-test.sh run      runs the repository's checks and prints the outputs `passed`, `ran` and `log`
 # Env of `run`: CODE, CHECK and CHECK_DOCS (commands, one per line). The commands see BASE, and the state before the patch is HEAD~1.
 set -uo pipefail
@@ -8,7 +8,7 @@ set -uo pipefail
 tmp=$(mktemp -d)
 
 prepare() {
-  base64 -d < "$PATCH_FILE" > "$tmp/fix.patch" || { echo "::error::The patch is not readable." >&2; exit 1; }
+  base64 -d < "$PATCH_FILE" | gunzip > "$tmp/fix.patch" || { echo "::error::The patch is not readable." >&2; exit 1; }
   if unsafe < "$tmp/fix.patch"; then echo "::error::The patch may contain a token." >&2; exit 1; fi
   git apply --cached --binary "$tmp/fix.patch" >&2 \
     && git -c user.name=fixer -c user.email=noreply@anthropic.com -c core.hooksPath=/dev/null commit -q -m patch >&2 \
