@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# Tests what happens after a red check or a conflict where a push starts the workflow: what the merge waits for, and what a push does then.
+. "$(dirname "$0")/merge-stub.test.sh"
+
+renew; echo "$red" > "$T/runs"; merge
+check "a red check: the merge waits for a fix, says until when, and how to end that" 'waits checks "$a" "[\"check\"]" 0 && grep -qF -- "- check" "$T/comment" && grep -q "until 2027-01-16 08:0. UTC and with 2 of 2" "$T/comment" && grep -q "Taking the label off ends that" "$T/comment"'
+renew; runs "$(job 'x --> @y `z' completed failure)" > "$T/runs"; merge
+check "the name of a check cannot end the line for programs" 'waits checks "$a" "[\"x -- y z\"]" 0'
+renew; pr "$a" "$conflict" > "$T/pr"; merge
+check "a conflict: the merge waits for a fix" 'waits conflict "$a" "[]" 0'
+renew; pr "$a" "$behind" > "$T/pr"; echo 'Merge conflict (HTTP 409)' > "$T/update"; merge
+check "a conflict that only shows when the branch is updated: the same" '! grep -q DELETE "$T/calls" && [ "$(state | jq -r .for)" = conflict ]'
+renew; pr "$b" > "$T/pr"; echo "$red" > "$T/runs"; merge "${fixed[@]}"
+check "red after the fixer: what counts is the commit the fixer pushed" 'waits checks "$b" "[\"check\"]" 0'
+renew; { pr "$a"; pr "$a"; pr "$b"; } > "$T/pr"; echo "$waiting" > "$T/runs"; merge
+check "a push while the merge waits for checks: its own run decides whether it is a fix" 'waits push "$a" "[]" 0'
+for review in failure cancelled skipped; do
+  renew; merge REVIEW=$review PUBLISH=skipped COUNT=
+  check "the review ended as $review: the label still goes off" 'untouched && stopped "the review did not run through"'
+done
+for verdict in open beyond; do
+  renew; pr "$b" > "$T/pr"; merge "${fixed[@]}" VERDICT=$verdict
+  check "the fixer ended as $verdict: the label still goes off" 'untouched && stopped "Not merged: "'
+done
+renew; echo "$waiting" > "$T/runs"; STUB_TICK=900 merge
+check "checks that never end: the label still goes off" 'untouched && stopped "not all green"'
+
+# follow TRIES [NAME=VALUE...]: the run after a push of $b, when $a had a red check and TRIES fixes failed before.
+follow() {
+  local waited
+  waited=$(jq -nc --arg head "$a" --argjson tries "$1" --argjson until "$((begin + 5000))" '{state: "waiting", for: "checks", head: $head, checks: ["check"], tries: $tries, until: $until}')
+  shift
+  merge REVIEW=skipped PUBLISH=skipped COUNT= HAS_FIXER= FOLLOW=true STATE="$waited" HEAD="$b" JUDGE=success ASK=true ANSWER='{"only_fix":true,"reason":"It fixes the check."}' "$@"
+}
+pushed() { renew; pr "$b" > "$T/pr"; }
+pushed; follow 0
+check "a push that only fixes the check: merged at that commit" 'merged "$b"'
+pushed; printf '%s\n' "$waiting" "$waiting" "$green" > "$T/runs"; follow 1
+check "its checks are waited for" 'merged "$b" && [ "$(took)" -ge 80 ]'
+pushed; follow 0 ASK=false ANSWER=
+check "nothing was changed by hand, only the base branch came in: merged without asking the model" 'merged "$b"'
+pushed; follow 0 ANSWER='{"only_fix":false,"reason":"It adds <!-- x --> a page for @someone."}'
+check "it does more: not merged, with the reason, cleaned" 'untouched && stopped "may do more than fix what was broken. It adds" && ! grep -q "@someone\|<!-- x" "$T/comment"'
+pushed; follow 0 ANSWER='{"only_fix":false,"reason":"See sk-ant-1234"}'
+check "a reason with a token is not shown" 'untouched && stopped "No reason was given" && ! grep -q sk-ant "$T/comment"'
+for answer in "" null '{}' '{"only_fix":"true"}' 'yes'; do
+  pushed; follow 0 ANSWER="$answer"
+  check "the answer '$answer' is no yes: not merged" 'untouched && stopped "may do more"'
+done
+pushed; follow 0 REFUSED="the new commits skip a test." ASK= ANSWER=
+check "refused before the model: not merged, with the reason" 'untouched && stopped "the new commits skip a test."'
+for judge in failure cancelled skipped; do
+  pushed; follow 0 JUDGE=$judge
+  check "the judge ended as $judge: not merged" 'untouched && stopped "could not be checked"'
+done
+pushed; follow 0 FOLLOW=late JUDGE=skipped
+check "the time is over: not merged, and the label goes off" 'untouched && stopped "the time for a fix is over"'
+pushed; follow 0 FOLLOW=failed JUDGE=skipped STATE=
+check "what the merge waits for is unknown: not merged" 'untouched && stopped "could not be read"'
+pushed; echo "$red" > "$T/runs"; follow 0
+check "still red after the first fix: waits for another one, and the time does not start again" 'waits checks "$b" "[\"check\"]" 1 && [ "$(state | jq .until)" = "$((begin + 5000))" ]'
+pushed; echo "$red" > "$T/runs"; follow 1
+check "still red after the second fix: that was the last one" 'untouched && stopped "That is after 2 fixes" && stopped "- check"'
+pushed; pr "$b" "$conflict" > "$T/pr"; follow 0
+check "a conflict after the fix: waits again" 'waits conflict "$b" "[]" 1'
+pushed; echo "$red" > "$T/runs"; follow 0 STATE="$(jq -nc --arg head "$a" --argjson until "$((begin + 30))" '{state: "waiting", for: "checks", head: $head, checks: ["check"], tries: 0, until: $until}')"
+check "red, and the time ran out meanwhile: not merged" 'untouched && stopped "The time for a fix is over"'
+pushed; runs "$own" "$(job other completed success)" > "$T/runs"; follow 0
+check "the red check does not run any more: not merged" 'untouched && stopped "did not run on" && stopped "- check"'
+renew; pr "$c" > "$T/pr"; follow 0 ANSWER='{"only_fix":false,"reason":"x"}'
+check "another push came meanwhile: its own run decides, and nothing is said" silent
+renew; { pr "$b"; pr "$b"; pr "$c"; } > "$T/pr"; echo "$waiting" > "$T/runs"; follow 0
+check "another push while its checks run: the same" silent
+pushed; pr "$b" '{"labels":[]}' > "$T/pr"; follow 0
+check "the label is off: nothing is merged or said" silent
+
+
+# What a run does that starts while a merge waits, at the commit $a.
+renew; echo "$red" > "$T/runs"; merge; said; pr "$b" > "$T/pr"
+start PUSHED=true SEEN="$b" NOW="$begin"
+check "start: a push while the merge waits is followed, and no review runs" '[ "$(get follow) $(get head) $(get run)" = "true $b false" ]'
+start PUSHED=true SEEN="$b" NOW=$((begin + 90000))
+check "start: after a day it is too late" '[ "$(get follow)" = late ]'
+pr "$a" > "$T/pr"; start PUSHED=true SEEN="$a" NOW="$begin"
+check "start: the push of the fixer, whose checks were waited for already, is no fix" '[ "$out" = run=false ]'
+SET=auto-merge start SEEN="$a" AT=2027-01-15T08:00:00Z
+check "start: the label was set before the merge began to wait: nothing to add" '[ "$out" = run=false ]'
+pr "$b" > "$T/pr"; SET=auto-merge start SEEN="$a" AT=2027-01-15T08:00:00Z
+check "start: the same if the fixer pushed since" '[ "$out" = run=false ]'
+SET=auto-merge start SEEN="$b" AT=2027-01-15T08:00:00Z
+check "start: the label was set at a newer commit than the one that waits: the user decided on that" '[ "$(get merge) $(get head)" = "true $b" ]'
+pr "$a" > "$T/pr"; SET=auto-merge start SEEN="$a" AT=2027-01-15T09:00:00Z
+check "start: the label is set again: the user decided on it as it is" '[ "$(get merge) $(get head)" = "true $a" ]'
+pr "$b" '{"labels":[]}' > "$T/pr"; start PUSHED=true SEEN="$b" NOW="$begin"
+check "start: a push without the label does nothing" '[ "$out" = run=false ]'
+pr "$b" > "$T/pr"; said someone; start PUSHED=true SEEN="$b" NOW="$begin"
+check "start: only a comment of the workflow itself counts" '[ "$out" = run=false ]'
+fresh; echo "$red" > "$T/runs"; merge; said; pr "$b" > "$T/pr"; start PUSHED=true SEEN="$b" NOW="$begin"
+check "start: after a final no, a push does nothing" '[ "$out" = run=false ]'
+echo '[]' > "$T/comments"; start PUSHED=true SEEN="$b" NOW="$begin"
+check "start: a push starts no review, even without one so far" '[ "$out" = run=false ]'
+check "the token is never shown" '! grep -q writer "$T/comment" "$T/log" "$T/summary"'
+
+finish "merge follow"

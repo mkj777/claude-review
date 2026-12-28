@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Shared by the fixer scripts. Sourced, never run.
+# Shared by the scripts of the fixer and the merge. Sourced, never run.
 
 # Model text is data: no HTML comments (they could carry the review marker), no mentions, short lines.
 clean() {
@@ -39,3 +39,18 @@ blocked_path() {
   done
   return 1
 }
+
+# checks COMMIT: prints "red NAME", "cancelled NAME", "pending NAME" or "green NAME" for every check of the commit. The jobs of the review do not count.
+# A job that ran more than once counts with its last run.
+checks() {
+  local runs statuses api="repos/$GITHUB_REPOSITORY"
+  runs=$(gh api --paginate "$api/commits/$1/check-runs?per_page=100" --jq '.check_runs[] | {id, name, status, conclusion}' 2>&1) || { echo "$runs"; return 1; }
+  statuses=$(gh api --paginate "$api/commits/$1/status?per_page=100" --jq '.statuses[] | {context, state}' 2>&1) || { echo "$statuses"; return 1; }
+  jq -rs '
+    [.[] | select(.name) | select(.name | startswith("review / ") | not) | select(.conclusion != "skipped")] | group_by(.name)[]
+    | (if any(.status != "completed") then "pending" else max_by(.id).conclusion | if IN("success", "neutral") then "green" elif . == "cancelled" then . else "red" end end) + " " + .[0].name' <<< "$runs" || return 1
+  jq -rs '.[] | ({success: "green", pending: "pending"}[.state] // "red") + " " + .context' <<< "$statuses" || return 1
+}
+
+# Reads names of checks, one per line, and prints them as a JSON array that can stand in a comment.
+names() { jq -Rnc '[inputs | gsub("[<>@`[:cntrl:]]"; "") | .[0:200]]'; }

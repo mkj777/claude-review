@@ -23,20 +23,21 @@ callers() {
   node connect.mjs print | box "$ACTIONLINT" -color - \
     && node connect.mjs print --by-label --check $'pnpm lint\npnpm test' --tests-on windows-latest --size deep | box "$ACTIONLINT" -color -
 }
-# On Windows these run in a container: the fixer's create file names that it does not allow, and the merge's start many processes, which is slow there.
-linux() {
-  case "$(uname -s)" in
-    MINGW* | MSYS*)
-      docker build -q -t claude-review-check - <<< $'FROM ubuntu:26.04\nRUN apt-get update && apt-get install -y --no-install-recommends git jq' > /dev/null \
-        && box claude-review-check bash "$1" ;;
-    *) bash "$1" ;;
-  esac
-}
+# On Windows the tests run in a container: the fixer's create file names that it does not allow, and all of them start many processes, which is slow there.
+# Not started in the repository: in a worktree, its .git names a folder that the container does not have.
+case "$(uname -s)" in
+  MINGW* | MSYS*)
+    docker build -q -t claude-review-check - <<< $'FROM ubuntu:26.04\nRUN apt-get update && apt-get install -y --no-install-recommends git jq' > /dev/null || exit 1
+    linux() { box -w / claude-review-check bash "/repo/$1"; } ;;
+  *) linux() { bash "$1"; } ;;
+esac
 part "actionlint" box "$ACTIONLINT" -color
 part "shellcheck" box --entrypoint shellcheck "$ACTIONLINT" -S warning -x -P .github/scripts scripts/check.sh .github/scripts/!(*.test).sh
 part "files of connect.mjs" callers
-part "review scripts" bash .github/scripts/review.test.sh
+part "review scripts" linux .github/scripts/review.test.sh
 part "merge script" linux .github/scripts/merge.test.sh
+part "merge after a fix" linux .github/scripts/merge-follow.test.sh
+part "merge gate" linux .github/scripts/merge-gate.test.sh
 part "fixer scripts" linux .github/scripts/fixer.test.sh
 
 failed=()
