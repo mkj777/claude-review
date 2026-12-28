@@ -43,7 +43,7 @@ while IFS= read -r -d '' name; do
   ! grep -qiE '(^|/)(tests?|__tests__|specs?|e2e)/|(^|[/._-])(tests?|spec)[._-]|[._-](tests?|spec)$' <<< "$name" || refuse "the new commits delete the test \`$name\`."
 done < "$list.gone"
 
-g diff --no-ext-diff --no-textconv --no-color "$tree" "$HEAD" > "$list.diff" || refuse "the changes could not be read."
+g diff --text --no-ext-diff --no-textconv --no-color "$tree" "$HEAD" > "$list.diff" || refuse "the changes could not be read."
 off='\b(describe|it|test|suite|context)(\.[a-z]+)*\.(skip|skipIf|todo|fixme|only|fails|failing)\b|\b(xit|xtest|xdescribe)\(|#\[(ignore|cfg_attr\(.*\bignore\b)|@(pytest\.mark\.|unittest\.)?(skip|skipif|skipIf|skipUnless|xfail|expectedFailure|Disabled|Ignore)\b|\b(pytest|self)\.(skip|skipTest|xfail)\(|\bt\.Skip(Now|f)?\(|\[Ignore\b|\bSkip *= *"'
 ! grep -a '^+' "$list.diff" | grep -aE "$off" > /dev/null || refuse "the new commits skip a test."
 
