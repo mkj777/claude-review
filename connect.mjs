@@ -55,7 +55,7 @@ const caller = ({ "by-label": byLabel, check, "tests-on": testsOn, size }) => `n
 # When a review starts is decided here; the review itself, its model and its rules are in ${SHARED}.
 on:
   pull_request:
-    types: [${byLabel ? "" : "ready_for_review, "}labeled]
+    types: [${byLabel ? "" : "ready_for_review, "}labeled, synchronize]
 
 jobs:
   review:
@@ -98,6 +98,7 @@ function on(repo, options) {
     run("gh", ["workflow", "enable", "claude-review.yml", "-R", repo]);
     console.log(`${repo} uses the shared review already.`);
     if (!textOf(file).includes("checks: read")) console.log(`The label auto-merge needs "checks: read" and "statuses: read" under "permissions" in its ${FILE}.`);
+    if (!/\bsynchronize\b/.test(textOf(file))) console.log(`auto-merge goes on by itself after a fix only with "synchronize" under "types" in its ${FILE}.`);
     return;
   }
   if (!options.check && !fileOf(repo, "scripts/check.sh")) {

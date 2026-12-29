@@ -2,7 +2,8 @@
 # Runs in the job `start`, without a model: decides whether a review runs and on which commit.
 # Prints the step outputs `run`, `head`, `fixer`, `size`, `agents` (how many the review may start), `model` (theirs), `effort` (of the whole review), `merge` (true: reviewed before, only the merge of `head` is left)
 # and, if a review that was due cannot run, `reason`.
-# Env: SET (the label this run started with, if any), ACTOR (who set it), SEEN (the head commit at that time), LABEL MERGE_LABEL, SIZE (of the repository: normal, large or deep), HAS_TOKEN HAS_FIXER, PR, GITHUB_REPOSITORY.
+# After a push (PUSHED) no review ever starts. If the merge waits for a fix, it prints `follow` (true, or late: the time for it is over), `head` (the pushed commit) and `state` (what merge.sh left in its comment).
+# Env: PUSHED (true: this run started with a push), AT (when the pull request was changed last, as of the start of this run), NOW (only in tests), SET (the label this run started with, if any), ACTOR (who set it), SEEN (the head commit at that time), LABEL MERGE_LABEL, SIZE (of the repository: normal, large or deep), HAS_TOKEN HAS_FIXER, PR, GITHUB_REPOSITORY.
 set -euo pipefail
 
 skip() {
@@ -10,6 +11,28 @@ skip() {
   echo "run=false"
   exit 0
 }
+# What merge.sh said last, if it waits for a fix: its state as one line of JSON, with the time of the comment as `at`.
+waiting() {
+  local comments
+  comments=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" --jq '.[] | select(.user.login == "github-actions[bot]") | {at: .created_at, body}')
+  jq -cs '[.[] | .at as $at | .body | capture("<!-- claude-review-merge (?<state>[{].*[}]) -->") | .state | fromjson? | . + {at: $at}] | last // empty
+    | select(.state == "waiting" and (.for | IN("checks", "conflict", "push")) and (.head | test("^[0-9a-f]{40}$"))
+      and (.checks | type == "array" and all(.[]; type == "string")) and ([.tries, .until] | all(type == "number")))' <<< "$comments"
+}
+
+if [ "${PUSHED:-}" = true ]; then
+  now=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.state, .labels[].name')
+  [ "$(head -n 1 <<< "$now")" = open ] || skip "The pull request is closed or merged already."
+  grep -qxF -e "$MERGE_LABEL" <<< "$now" || skip "The label $MERGE_LABEL is not set."
+  state=$(waiting)
+  [ -n "$state" ] || skip "No merge waits for a fix."
+  # The push of the fixer, or of the merge itself: its checks were waited for already.
+  [ "$(jq -r .head <<< "$state")" != "$SEEN" ] || skip "This commit is the one that needs a fix."
+  follow=true
+  [ "$(jq .until <<< "$state")" -gt "${NOW:-$(date +%s)}" ] || follow=late
+  printf 'follow=%s\nhead=%s\nstate=%s\n' "$follow" "$SEEN" "$state"
+  skip "The merge waits for a fix, and commits were pushed."
+fi
 
 if [ "${SET:-}" = "$LABEL" ]; then
   gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/$LABEL" > /dev/null 2>&1 \
@@ -32,6 +55,15 @@ if [ "${SET:-}" != "$LABEL" ]; then
   reviews=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/reviews" \
     --jq '.[] | select(.user.login == "github-actions[bot]" and ((.body // "") | contains("<!-- claude-review -->"))) | .id')
   if [ -n "$reviews" ]; then
+    if [ "$wanted" = true ]; then
+      # "Ready" and the label are two runs. If the first one waits for a fix since, the second has nothing to add.
+      # It is a new decision only if it came after that comment, or if the user saw a newer commit than the one that needs the fix.
+      state=$(waiting)
+      if [ -n "$state" ] && [[ "$(jq -r .at <<< "$state")" > "$AT" ]]; then
+        head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)
+        [ "$head" = "$SEEN" ] && [ "$(jq -r .head <<< "$state")" != "$SEEN" ] || skip "The merge waits for a fix already."
+      fi
+    fi
     [ "$wanted" = false ] || printf 'merge=true\nhead=%s\n' "$SEEN"
     skip "This pull request was reviewed already; no second review."
   fi

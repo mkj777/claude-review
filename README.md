@@ -37,11 +37,37 @@ Passt dir ein Entwurf, setzt du das Label `auto-merge` und drückst „Ready for
 
 Ist der PR hinter `main` und das Repo verlangt den neuesten Stand, wird `main` vorher hereingeholt und noch einmal auf die Checks gewartet.
 
-**Nicht** gemerged wird, wenn ein Fund offen bleibt, der Fixer etwas nennt, das du dir vorher ansehen solltest, das Review ausfällt, ein Check rot ist, es einen Konflikt gibt oder jemand dazwischen gepusht hat. Dann geht das Label ab, und ein Kommentar sagt, warum. Setzt du es danach noch einmal, gilt der PR so, wie er ist: Es wird nur noch auf grüne Checks gewartet. Fehlt ihm noch ein Review, kommt das zuerst.
+Ist ein Check rot oder gibt es einen Konflikt, wartet der Merge auf eine Korrektur, siehe [unten](#wenn-ein-check-rot-ist-oder-es-einen-konflikt-gibt).
+
+**Nicht** gemerged wird, wenn ein Fund offen bleibt, der Fixer etwas nennt, das du dir vorher ansehen solltest, das Review ausfällt oder jemand etwas anderes als eine Korrektur dazwischen gepusht hat. Dann geht das Label ab, und ein Kommentar sagt, warum. Setzt du es danach noch einmal, gilt der PR so, wie er ist: Es wird nur noch auf grüne Checks gewartet. Fehlt ihm noch ein Review, kommt das zuerst.
 
 Entschieden wird erst, wenn auf dem Commit eine Minute lang kein Check mehr läuft. Bricht ein neuer CI-Lauf den alten ab, wartet der Merge also auf den neuen.
 
 Label wegnehmen hält den Merge an, solange er wartet. Hat ein PR schon Konflikte, bevor er auf „ready“ geht, startet GitHub gar nichts; erst der Push, der sie löst, und das Label danach bringen ihn weiter.
+
+### Wenn ein Check rot ist oder es einen Konflikt gibt
+
+Dann bleibt das Label dran, und ein Kommentar „Not merged yet“ sagt, worauf der Merge wartet und bis wann. Kein Job läuft in der Zeit weiter. Erst der nächste Push startet wieder etwas, und zwar kein Review, sondern nur die Frage, ob er genau das behebt:
+
+1. **Feste Regeln:** Ändert er `.github/` oder Regeln für Agenten wie `CLAUDE.md`, löscht er einen Test oder überspringt er einen, wird nicht gemerged.
+2. **Ein Urteil von Opus 5.6** über alles, was seitdem von Hand geändert wurde. Was nur aus `main` dazukam, zählt nicht mit. Tut der Push mehr als nötig, schwächt er einen Test oder ist es unklar, wird nicht gemerged.
+3. **Alle Checks grün** auf dem neuen Commit, auch der, der vorher rot war.
+
+Passt alles, wird gemerged. Sonst geht das Label ab, und ein Kommentar sagt, warum. Schluss ist auch nach zwei vergeblichen Korrekturen und nach 24 Stunden ab dem ersten Scheitern. Nach dieser Zeit merged kein Push mehr von selbst; das Label geht dann beim nächsten Push ab.
+
+Label wegnehmen beendet das Warten. Wurde ein Check ohne Push grün, etwa weil er noch einmal lief, nimm das Label ab und setz es neu: Dann gilt der PR so, wie er ist.
+
+Das gibt es nur, wenn in der `claude-review.yml` des Repos auch `synchronize` steht:
+
+```yaml
+on:
+  pull_request:
+    types: [ready_for_review, labeled, synchronize]
+```
+
+Ohne das geht das Label wie bei jedem anderen Grund ab.
+
+**Für Programme:** Jeder dieser Kommentare von `github-actions[bot]` endet mit einer Zeile `<!-- claude-review-merge {…} -->`, und die neueste gilt, solange das Label dran ist. `state` ist `waiting` oder `stopped` (endgültig). Bei `waiting` sagt `for`, worauf: `checks`, `conflict` oder `push` (ein Push kam dazwischen und wird geprüft). Dazu kommen `head` (der Commit, der scheiterte), `checks` (Namen), `tries` (vergebliche Korrekturen) und `until` (Unix-Zeit).
 
 ## In einem Repo einschalten
 
@@ -63,6 +89,7 @@ Ausschalten: `gh workflow disable claude-review.yml -R mkj777/REPO`. Wieder an g
 ## Was ein Repo selbst bestimmt
 
 - **Ob „Ready for review“ ein Review startet:** das Ereignis `ready_for_review` in seiner `claude-review.yml`. Ohne es starten nur die Labels eins.
+- **Ob `auto-merge` auf eine Korrektur wartet:** das Ereignis `synchronize` in derselben Datei.
 - **Was geprüft wird:** `check` in derselben Datei, ein Befehl pro Zeile. `check-docs` ersetzt ihn, wenn der Fixer nur Markdown oder `docs/` geändert hat. `BASE` ist der Commit des Zielbranches, `HEAD~1` der Stand vor dem Fixer.
 - **Was dafür installiert wird:** Liegen `pnpm-lock.yaml`, `Cargo.toml` oder `src-tauri/Cargo.toml` im Repo, kommen Node 24 mit pnpm und Rust von selbst. Braucht es etwas anderes, beschreibt das Repo es in `.github/actions/setup/action.yml`; dann gilt nur das.
 - **Wie groß ein Review wird:** `size` in derselben Datei.
@@ -83,7 +110,7 @@ Er fragt nach beiden und sagt, woher sie kommen:
 
 Beide laufen nach einem Jahr ab. Dann steht es als Kommentar im PR, und derselbe Befehl erneuert sie überall.
 
-`FIXER_TOKEN` darf in jedes Repo schreiben. Das Modell bekommt ihn nie zu sehen: Es arbeitet auf einem eigenen Runner und gibt nur einen Patch weiter, den ein zweiter Job prüft und pusht. Der pusht nie auf den Standardbranch und nie auf geschützte Branches. Auf den Standardbranch kommt nur etwas über einen PR mit `auto-merge`.
+`FIXER_TOKEN` darf in jedes Repo schreiben. Das Modell bekommt ihn nie zu sehen: Es arbeitet auf einem eigenen Runner und gibt nur einen Patch weiter, den ein zweiter Job prüft und pusht. Der pusht nie auf den Standardbranch und nie auf geschützte Branches. Auf den Standardbranch kommt nur etwas über einen PR mit `auto-merge`. Ändert ein PR Workflows, lässt GitHub ihn mit diesem Token nicht mergen; dann sagt der Kommentar, dass du es von Hand tun musst.
 
 ## Etwas ist kaputt
 
