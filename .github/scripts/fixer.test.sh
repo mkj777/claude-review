@@ -423,6 +423,26 @@ check "the workflow of the tests sees no secret and may only read" '! grep -q "s
 check "after the model, its runner holds no secret" 'job review.yml review | sed "1,/id: reason/d" | has -v "secrets\." && ! job review.yml review | sed "1,/id: reason/d" | has "secrets\."'
 check "no secret is inherited as a whole" '! grep -rq "secrets: inherit" "$workflows"'
 
+# given JOB KEY [INPUT=VALUE...]: what review.yml passes on under this key if a repository sets these inputs, else their defaults. Knows only `inputs.a || inputs.b`.
+given() {
+  local expression name value pair
+  expression=$(job review.yml "$1" | sed -nE "s/^ +$2: \\$\{\{ (inputs\.[a-z-]+( \|\| inputs\.[a-z-]+)*) \}\}$/\1/p")
+  for name in $(grep -oE 'inputs\.[a-z-]+' <<< "$expression"); do
+    name=${name#inputs.}
+    value=$(awk -v i="      $name:" '$0 == i { on = 1; next } on && /^      [a-z]/ { exit } on && sub(/^        default: /, "")' "$workflows/review.yml")
+    [ "$value" != '""' ] || value=
+    for pair in "${@:3}"; do [ "${pair%%=*}" != "$name" ] || value=${pair#*=}; done
+    [ -z "$value" ] || { echo "$value"; return; }
+  done
+}
+for name in test retest; do
+  check "the job $name: without a quick check, all is as the repository set it" '[ "$(given $name check)" = "bash scripts/check.sh" ] && [ "$(given $name tests-on)" = ubuntu-latest ] && [ "$(given $name check check=full)" = full ] && [ "$(given $name tests-on tests-on=windows-latest)" = windows-latest ]'
+  check "the job $name: the quick check and its runner go first" '[ "$(given $name check check=full fixer-check=quick)" = quick ] && [ "$(given $name tests-on tests-on=windows-latest fixer-tests-on=ubuntu-latest)" = ubuntu-latest ]'
+  check "the job $name: each of the two works alone" '[ "$(given $name tests-on tests-on=windows-latest fixer-check=quick)" = windows-latest ] && [ "$(given $name check check=full fixer-tests-on=ubuntu-latest)" = full ]'
+  check "the job $name: the check for docs stays" '[ "$(given $name check-docs check-docs=docs fixer-check=quick)" = docs ]'
+done
+check "the comment names the runner that was used" '[ "$(given push TESTED_ON tests-on=windows-latest)" = windows-latest ] && [ "$(given push TESTED_ON tests-on=windows-latest fixer-tests-on=ubuntu-latest)" = ubuntu-latest ]'
+
 check "the job push gets what the first turn left out" 'job review.yml push | has "LEFT_FIRST: .*needs\.repair\.result != .skipped. && needs\.fix\.outputs\.left "'
 # The scripts are not in the repository under review, and it must not be able to bring its own.
 for file in "review.yml start" "review.yml review" "review.yml report" "review.yml push" "fixer.yml fix" "fixer-test.yml test"; do

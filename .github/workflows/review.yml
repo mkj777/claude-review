@@ -17,6 +17,14 @@ on:
         description: The runner for these commands
         type: string
         default: ubuntu-latest
+      fixer-check:
+        description: A quick replacement for `check`, for a repository whose CI runs the full tests after the push anyway; without it, `check` runs
+        type: string
+        default: ""
+      fixer-tests-on:
+        description: The runner for the commands before the push; without it, `tests-on`
+        type: string
+        default: ""
       size:
         description: How thorough a review is and how much it may cost - normal, large or deep (README.md). A label such as review-deep changes it for one pull request.
         type: string
@@ -301,9 +309,9 @@ jobs:
     with:
       head: ${{ needs.start.outputs.head }}
       base: ${{ github.event.pull_request.base.sha }}
-      check: ${{ inputs.check }}
+      check: ${{ inputs.fixer-check || inputs.check }}
       check-docs: ${{ inputs.check-docs }}
-      tests-on: ${{ inputs.tests-on }}
+      tests-on: ${{ inputs.fixer-tests-on || inputs.tests-on }}
       patch: ${{ needs.fix.outputs.patch }}
 
   repair:
@@ -329,9 +337,9 @@ jobs:
     with:
       head: ${{ needs.start.outputs.head }}
       base: ${{ github.event.pull_request.base.sha }}
-      check: ${{ inputs.check }}
+      check: ${{ inputs.fixer-check || inputs.check }}
       check-docs: ${{ inputs.check-docs }}
-      tests-on: ${{ inputs.tests-on }}
+      tests-on: ${{ inputs.fixer-tests-on || inputs.tests-on }}
       patch: ${{ needs.repair.outputs.patch }}
 
   push:
@@ -380,7 +388,7 @@ jobs:
           PATCH: ${{ needs.repair.result == 'skipped' && needs.fix.outputs.patch || needs.repair.outputs.patch }}
           LEFT: ${{ needs.repair.result == 'skipped' && needs.fix.outputs.left || needs.repair.outputs.left }}
           LEFT_FIRST: ${{ needs.repair.result != 'skipped' && needs.fix.outputs.left || '' }}
-          TESTED_ON: ${{ inputs.tests-on }}
+          TESTED_ON: ${{ inputs.fixer-tests-on || inputs.tests-on }}
           RESULT_FILE: ${{ runner.temp }}/fixer-result.json
           OUTCOME: ${{ needs.repair.result == 'skipped' && needs.fix.outputs.outcome || needs.repair.outputs.outcome }}
           PASSED: ${{ needs.repair.result == 'skipped' && needs.test.outputs.passed || needs.retest.outputs.passed }}

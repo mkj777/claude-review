@@ -64,9 +64,28 @@ Ausschalten: `gh workflow disable claude-review.yml -R mkj777/REPO`. Wieder an g
 
 - **Ob „Ready for review“ ein Review startet:** das Ereignis `ready_for_review` in seiner `claude-review.yml`. Ohne es starten nur die Labels eins.
 - **Was geprüft wird:** `check` in derselben Datei, ein Befehl pro Zeile. `check-docs` ersetzt ihn, wenn der Fixer nur Markdown oder `docs/` geändert hat. `BASE` ist der Commit des Zielbranches, `HEAD~1` der Stand vor dem Fixer.
+- **Ob der Fixer schneller prüft:** `fixer-check` und `fixer-tests-on`, siehe [unten](#schneller-prüfen-vor-dem-push).
 - **Was dafür installiert wird:** Liegen `pnpm-lock.yaml`, `Cargo.toml` oder `src-tauri/Cargo.toml` im Repo, kommen Node 24 mit pnpm und Rust von selbst. Braucht es etwas anderes, beschreibt das Repo es in `.github/actions/setup/action.yml`; dann gilt nur das.
 - **Wie groß ein Review wird:** `size` in derselben Datei.
 - **Worauf das Review achtet:** `CLAUDE.md`, `REVIEW.md` und `docs/` des Repos.
+
+### Schneller prüfen vor dem Push
+
+Startet nach dem Push des Fixers ohnehin die ganze CI, reicht davor ein schneller Check, etwa Format, Lint und Typen:
+
+```yaml
+    with:
+      check: bash scripts/check.sh
+      tests-on: windows-latest
+      fixer-check: |
+        pnpm lint
+        pnpm typecheck
+      fixer-tests-on: ubuntu-latest
+```
+
+- `fixer-check` ersetzt `check`, `fixer-tests-on` ersetzt `tests-on`. Beide sind einzeln möglich; was fehlt, bleibt bei `check` und `tests-on`.
+- `check-docs` gilt weiter, läuft aber auch auf `fixer-tests-on`.
+- Was der schnelle Check nicht abdeckt, findet erst die CI nach dem Push. Dafür bekommt der Fixer keinen zweiten Versuch. `auto-merge` merged bei einem roten Check nicht, aber nur, wenn die CI des Repos diese Tests an PRs auch laufen lässt.
 
 ## Tokens
 
