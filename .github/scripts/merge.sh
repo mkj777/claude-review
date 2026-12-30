@@ -102,7 +102,8 @@ newer() {
 labelled() { jq -e --arg l "$1" 'any(.labels[]; .name == $l)' <<< "$pr" > /dev/null; }
 # The merge and the update of the branch use FIXER. Prints GitHub's answer.
 write() { GH_TOKEN=$FIXER gh api "$@" 2>&1; }
-why() { grep -o 'gh: .*' <<< "$1" | head -n 1 | cut -c5- | clean; }
+# GitHub names the rule that is broken only in the lines after the first.
+why() { sed -n '/gh: /,$p' <<< "$1" | sed 's/^.*gh: //' | tr -s '\n' ' ' | sed 's/ $//' | clean; }
 
 # refused ANSWER [BEFORE]: GitHub did not take it.
 refused() {
@@ -178,6 +179,8 @@ while [ "$(clock)" -lt "$end" ]; do
       if [[ "$new" =~ ^[0-9a-f]{40}$ ]]; then
         note "The base branch was merged into the pull request, as this repository only merges what is up to date."
         want=$new since=$(clock) busy=$(clock)
+        # The run of this push waits for this one, so it cannot open the lock.
+        mark success "$new" "$DONE" || true
       fi
     elif grep -q 'HTTP 409' <<< "$answer"; then
       conflict
