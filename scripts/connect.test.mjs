@@ -95,11 +95,14 @@ test("a repository without the review gets the file, and nothing is locked", () 
 
 test("open pull requests that are done already are let through, others are named", () => {
   const { calls, out } = on(print(),
-    ["pulls?", lines(...[1, 2, 3, 4, 5].map((number) => ({ number, sha: `s${number}`, exempt: number === 3 })))],
+    ["pulls?", lines(...[1, 2, 3, 4, 5, 6].map((number) => ({ number, draft: number === 6, sha: `s${number}`, exempt: number === 3 })))],
     ["commits/s5/status", lines({ context: "review / settled" })],
     ["head_sha=s4", lines({ status: "in_progress" })],
     ["pulls/1/reviews", lines({ id: 1 })], ["pulls/4/reviews", lines({ id: 1 })]);
   assert.deepEqual(calls.filter(({ line }) => line.includes("state=success")).map(({ line }) => line.match(/statuses\/(\w+)/)[1]), ["s1", "s3"]);
+  // Also the draft, or its next run would use the claude-review.yml from before the lock.
+  assert.equal(calls.filter(({ line }) => /pulls\/\d --jq/.test(line)).length, 6);
+  assert.doesNotMatch(out, /#6/);
   assert.match(out, /#2: has no review yet/);
   assert.match(out, /#4: its review runs/);
 });

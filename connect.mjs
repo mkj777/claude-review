@@ -127,8 +127,11 @@ function lock(repo, base) {
   console.log(`${repo}: locked, GitHub merges into ${base} only what has "${GATE}".`);
   // Pull requests that were done before this have no status, and nothing would start for them any more.
   const pulls = list(`repos/${repo}/pulls?state=open&base=${encodeURIComponent(base)}&per_page=100`,
-    ".[] | select(.draft | not) | {number, sha: .head.sha, exempt: (.user.type == \"Bot\" or .head.repo.full_name != .base.repo.full_name)}");
-  for (const { number, sha, exempt } of pulls) {
+    ".[] | {number, draft, sha: .head.sha, exempt: (.user.type == \"Bot\" or .head.repo.full_name != .base.repo.full_name)}");
+  for (const { number, draft, sha, exempt } of pulls) {
+    // GitHub takes claude-review.yml from the merge it prepared for the pull request, and prepares it anew only when somebody asks. An older one may not set the status.
+    gh(["api", `repos/${repo}/pulls/${number}`, "--jq", ".mergeable"]);
+    if (draft) continue;
     if (list(`repos/${repo}/commits/${sha}/status?per_page=100`, ".statuses[] | {context}").some(({ context }) => context === GATE)) continue;
     const runs = list(`repos/${repo}/actions/workflows/claude-review.yml/runs?head_sha=${sha}`, ".workflow_runs[] | {status}");
     const reviews = list(`repos/${repo}/pulls/${number}/reviews?per_page=100`,

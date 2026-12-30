@@ -101,7 +101,7 @@ Die Sperre ist ein eigenes Ruleset `claude-review` für den Standardbranch. Die 
 node connect.mjs pass mkj777/REPO 123
 ```
 
-Das gibt nur den neuesten Commit dieses PRs frei. Die anderen Pflicht-Checks gelten weiter, und der nächste Push ist wieder gesperrt. Ohne Rechner geht es im Browser: im Repo unter „Settings → Rules → Rulesets“ `claude-review` auf „Disabled“ stellen, mergen und wieder auf „Active“ stellen.
+Das hilft auch, wenn ein PR aus einem anderen Grund gesperrt bleibt, obwohl alles fertig ist. Es gibt nur den neuesten Commit dieses PRs frei. Die anderen Pflicht-Checks gelten weiter, und der nächste Push ist wieder gesperrt. Ohne Rechner geht es im Browser: im Repo unter „Settings → Rules → Rulesets“ `claude-review` auf „Disabled“ stellen, mergen und wieder auf „Active“ stellen.
 
 Repos mit `--by-label` haben keine Sperre, denn dort bekommen die meisten PRs nie ein Review.
 
