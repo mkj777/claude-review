@@ -38,6 +38,8 @@ part "review scripts" linux .github/scripts/review.test.sh
 part "merge script" linux .github/scripts/merge.test.sh
 part "merge after a fix" linux .github/scripts/merge-follow.test.sh
 part "merge gate" linux .github/scripts/merge-gate.test.sh
+part "lock of the merge" linux .github/scripts/gate.test.sh
+part "connect.mjs" node --test scripts/connect.test.mjs
 part "fixer scripts" linux .github/scripts/fixer.test.sh
 
 failed=()

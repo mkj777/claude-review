@@ -1,7 +1,7 @@
 name: Review
 
 # The shared review: one review of a pull request, one run of the fixer if it finds something, and the merge if the user asked for it.
-# A push starts no review, but lets a merge go on that waits for a fix. Only after a conflict it may: the first one if there was none yet, and once per pull request a small one of what the push does beyond resolving it.
+# A push starts no review, but opens the lock of gate.sh for the new commit and lets a merge go on that waits for a fix. Only after a conflict it may: the first one if there was none yet, and once per pull request a small one of what the push does beyond resolving it.
 # Every repository calls it from its own claude-review.yml, whose events decide when a review may start (README.md).
 on:
   workflow_call:
@@ -29,6 +29,7 @@ on:
         required: false
 
 # No `permissions` here: the jobs get what the caller grants. If one asked for more, a caller from before that would not start at all.
+# Only the jobs with a model name theirs, so that they do not get `statuses: write`, which can turn required checks green.
 
 # One after another, none is dropped: a label that is set during a review waits for its end.
 concurrency:
@@ -49,8 +50,7 @@ jobs:
       && (github.event.action == 'labeled' && github.event.label.name == 'review-again'
         || (github.event.action == 'ready_for_review' || github.event.action == 'labeled' && github.event.label.name == 'auto-merge')
           && !github.event.pull_request.draft
-        || github.event.action == 'synchronize' && !github.event.pull_request.draft
-          && contains(github.event.pull_request.labels.*.name, 'auto-merge'))
+        || github.event.action == 'synchronize' && !github.event.pull_request.draft)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -89,6 +89,27 @@ jobs:
           HAS_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
           HAS_FIXER: ${{ secrets.FIXER_TOKEN != '' }}
         run: bash "$RUNNER_TEMP/scripts/review-start.sh" >> "$GITHUB_OUTPUT"
+      - name: Lock the merge, or open it if nothing is left to do
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+          RUN: ${{ steps.start.outputs.run }}
+          FOLLOW: ${{ steps.start.outputs.follow }}
+          MERGE: ${{ steps.start.outputs.merge }}
+          HEAD: ${{ steps.start.outputs.head }}
+          SEEN: ${{ github.event.pull_request.head.sha }}
+        run: bash "$RUNNER_TEMP/scripts/gate.sh" start
+
+  # Nobody reviews these, and their token may not set a status. A job with the name of the status counts as well.
+  # For all others it must have another name: GitHub takes a skipped job for a green one.
+  exempt:
+    name: ${{ (github.event.pull_request.user.type == 'Bot' || github.event.pull_request.head.repo.full_name != github.repository) && 'settled' || 'exempt' }}
+    if: github.event.pull_request.user.type == 'Bot' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: echo "Pull requests of bots and from forks get no review, so nothing holds up the merge."
 
   # Here and below `!cancelled()`, as `judge` is skipped most of the time, and without it a job is skipped too if any job before it was.
   review:
@@ -96,6 +117,9 @@ jobs:
     if: "!cancelled() && (needs.start.outputs.run == 'true' || needs.judge.outputs.part == 'true')"
     runs-on: ubuntu-latest
     timeout-minutes: 70
+    permissions:
+      contents: read
+      pull-requests: write
     outputs:
       result: ${{ steps.review.outputs.structured_output }}
       reason: ${{ steps.reason.outputs.reason }}
@@ -310,6 +334,9 @@ jobs:
       !cancelled() && needs.publish.result == 'success'
       && needs.publish.outputs.count != '' && needs.publish.outputs.count != '0' && needs.start.outputs.fixer == 'true'
     uses: ./.github/workflows/fixer.yml
+    permissions:
+      contents: read
+      pull-requests: write
     with:
       head: ${{ needs.start.outputs.head }}
       base: ${{ github.event.pull_request.base.ref }}
@@ -335,6 +362,9 @@ jobs:
     needs: [start, publish, fix, test]
     if: "!cancelled() && needs.test.result == 'success' && needs.test.outputs.passed == 'false'"
     uses: ./.github/workflows/fixer.yml
+    permissions:
+      contents: read
+      pull-requests: write
     with:
       head: ${{ needs.start.outputs.head }}
       base: ${{ github.event.pull_request.base.ref }}
@@ -421,6 +451,11 @@ jobs:
     if: needs.start.outputs.follow == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
+      checks: read
+      statuses: read
     outputs:
       refused: ${{ steps.gate.outputs.refused }}
       ask: ${{ steps.gate.outputs.ask }}
@@ -508,6 +543,16 @@ jobs:
           path: .shared
           sparse-checkout: .github/scripts
           persist-credentials: false
+      # Before the merge, which GitHub refuses while it is locked. If this fails, the merge says so.
+      - name: Open the lock
+        if: needs.start.outputs.run == 'true' || needs.start.outputs.follow == 'true'
+        continue-on-error: true
+        env:
+          FOLLOW: ${{ needs.start.outputs.follow }}
+          HEAD: ${{ needs.start.outputs.head }}
+          PUBLISH: ${{ needs.publish.result }}
+          PUSHED: ${{ needs.push.outputs.pushed }}
+        run: bash .shared/.github/scripts/gate.sh end
       - name: Merge if the label is set
         env:
           FIXER: ${{ secrets.FIXER_TOKEN }}

@@ -76,6 +76,8 @@ fresh; echo '{"statuses":[{"context":"Vercel","state":"failure"}]}' > "$T/status
 check "a red status: not merged" 'untouched && stopped "- Vercel"'
 fresh; printf '%s\n' '{"statuses":[{"context":"Vercel","state":"pending"}]}' '{"statuses":[{"context":"Vercel","state":"success"}]}' > "$T/statuses"; merge
 check "a status that is pending is waited for" 'merged "$a" && [ "$(took)" -ge 60 ]'
+fresh; echo '{"statuses":[{"context":"review / settled","state":"pending"}]}' > "$T/statuses"; merge
+check "the merge does not wait for the lock as for a check" 'merged "$a"'
 fresh; echo "$waiting" > "$T/runs"; STUB_TICK=900 merge
 check "checks that never end: not merged, and they are named" 'untouched && stopped "not all green" && stopped "- check"'
 fresh; echo 'Resource not accessible by integration (HTTP 403)' > "$T/runs"; merge
@@ -95,11 +97,14 @@ fresh; pr "$a" '{"mergeable":false,"mergeable_state":"dirty"}' > "$T/pr"; merge
 check "a conflict: not merged" 'untouched && stopped "conflicts"'
 fresh; { pr "$a" "$behind"; pr "$a" "$behind"; pr "$c"; } > "$T/pr"; merge
 check "behind the base branch: updated with the fixer's token, then merged at the new commit" 'merged "$c" && grep -q "^writer api -X POST repos/o/r/merges -f base=feat/x -f head=main" "$T/calls"'
+check "the new commit is not locked: its own run waits for this one" 'marked success "$c"'
 fresh; pr "$a" "$behind" > "$T/pr"; echo 'Merge conflict (HTTP 409)' > "$T/update"; merge
 check "behind and not to be updated: not merged" 'stopped "conflicts"'
 
 fresh; printf '%s\n' 'Required status check "check" is expected. (HTTP 405)' ok > "$T/merge"; merge
 check "GitHub still waits for a required check: tried again" 'merged "$a" && [ "$(grep -c "/merge " "$T/calls")" = 2 ]'
+fresh; { printf 'Repository rule violations found\\n\\nRequired status check "review / settled" is expected. (HTTP 405)\n'; echo ok; } > "$T/merge"; merge
+check "the same if a ruleset requires it, where GitHub names the check in a later line" 'merged "$a" && [ "$(grep -c "/merge " "$T/calls")" = 2 ]'
 fresh; echo 'Resource not accessible by personal access token (HTTP 403)' > "$T/merge"; merge
 check "GitHub refuses the merge: said once, with its words" 'stopped "GitHub refused. It says: Resource not accessible" && [ "$(grep -c "/merge " "$T/calls")" = 1 ]'
 fresh; echo 'Required status check "check" is expected. (HTTP 405)' > "$T/merge"; STUB_TICK=900 merge
