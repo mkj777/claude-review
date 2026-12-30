@@ -7,7 +7,7 @@ check "a red check: the merge waits for a fix, says until when, and how to end t
 renew; runs "$(job 'x --> @y `z' completed failure)" > "$T/runs"; merge
 check "the name of a check cannot end the line for programs" 'waits checks "$a" "[\"x -- y z\"]" 0'
 renew; pr "$a" "$conflict" > "$T/pr"; merge
-check "a conflict: the merge waits for a fix" 'waits conflict "$a" "[]" 0'
+check "a conflict: the merge waits for a fix, without a deadline or attempts" 'waits conflict "$a" "[]" 0 && [ "$(state | jq .left)" = 86400 ] && ! grep -q "until\|attempts left" <<< "$(grep -v "^<!--" "$T/comment")"'
 renew; pr "$a" "$behind" > "$T/pr"; echo 'Merge conflict (HTTP 409)' > "$T/update"; merge
 check "a conflict that only shows when the branch is updated: the same" '! grep -q DELETE "$T/calls" && [ "$(state | jq -r .for)" = conflict ]'
 renew; pr "$b" > "$T/pr"; echo "$red" > "$T/runs"; merge "${fixed[@]}"
@@ -62,7 +62,19 @@ check "still red after the first fix: waits for another one, and the time does n
 pushed; echo "$red" > "$T/runs"; follow 1
 check "still red after the second fix: that was the last one" 'untouched && stopped "That is after 2 fixes" && stopped "- check"'
 pushed; pr "$b" "$conflict" > "$T/pr"; follow 0
-check "a conflict after the fix: waits again" 'waits conflict "$b" "[]" 1'
+check "a conflict after the fix: waits again, and nobody knows yet whether the check is fixed" 'waits conflict "$b" "[\"check\"]" 0 && [ "$(state | jq .left)" -le 5000 ] && [ "$(state | jq .left)" -gt 4900 ]'
+# conflicts CHECKS LEFT [NAME=VALUE...]: the same when $a had a conflict, long ago.
+conflicts() { follow 0 STATE="$(jq -nc --arg head "$a" --argjson checks "$1" --argjson left "$2" --argjson until "$((begin - 90000))" '{state: "waiting", for: "conflict", head: $head, checks: $checks, tries: 0, until: $until} + if $left then {left: $left} else {} end')" "${@:3}"; }
+pushed; echo "$red" > "$T/runs"; conflicts '["check"]' 5000
+check "red after a conflict: only the time before the conflict counts" 'waits checks "$b" "[\"check\"]" 1 && [ "$(state | jq .until)" = $((begin + 5000)) ]'
+pushed; echo "$red" > "$T/runs"; conflicts '[]' null
+check "red for the first time after a conflict: no attempt, and a whole day for the fix" 'waits checks "$b" "[\"check\"]" 0 && [ "$(state | jq .until)" -ge $((begin + 86400)) ]'
+pushed; echo "$red" > "$T/runs"; conflicts '["check"]' 30 ANSWER='{"only_fix":true}'
+check "red after a conflict, and the time from before it ran out: not merged" 'untouched && stopped "The time for a fix is over"'
+pushed; runs "$own" "$(job check completed success)" "$(job other in_progress "")" > "$T/runs"; { pr "$b"; pr "$b"; pr "$b"; pr "$b" "$conflict"; } > "$T/pr"; follow 0
+check "a conflict after the check became green: it does not count as red any more" 'waits conflict "$b" "[]" 0'
+renew; { pr "$a"; pr "$c" "$conflict"; } > "$T/pr"; merge
+check "a push with a conflict during the merge: GitHub starts no run for it, so the merge waits for the solution" 'waits conflict "$a" "[]" 0'
 pushed; echo "$red" > "$T/runs"; follow 0 STATE="$(jq -nc --arg head "$a" --argjson until "$((begin + 30))" '{state: "waiting", for: "checks", head: $head, checks: ["check"], tries: 0, until: $until}')"
 check "red, and the time ran out meanwhile: not merged" 'untouched && stopped "The time for a fix is over"'
 pushed; runs "$own" "$(job other completed success)" > "$T/runs"; follow 0
@@ -74,13 +86,33 @@ check "another push while its checks run: the same" silent
 pushed; pr "$b" '{"labels":[]}' > "$T/pr"; follow 0
 check "the label is off: nothing is merged or said" silent
 
+# The push resolved a conflict and did more, and that was reviewed.
+rest=(REVIEW=success PUBLISH=success PART=true ANSWER='{"only_fix":false,"reason":"It adds a page."}')
+pushed; conflicts '[]' 5000 "${rest[@]}" COUNT=0
+check "the review of the rest has no findings: merged" 'merged "$b"'
+pushed; pr "$c" > "$T/pr"; conflicts '[]' 5000 "${rest[@]}" COUNT=1 HAS_FIXER=true PUSH=success PUSHED="$c" VERDICT=settled
+check "its findings are settled: merged at the commit the fixer pushed" 'merged "$c"'
+pushed; conflicts '[]' 5000 "${rest[@]}" COUNT=1 HAS_FIXER=true PUSH=success PUSHED="$c" VERDICT=open
+check "a finding stays open: not merged" 'untouched && stopped "findings of the review are open"'
+pushed; conflicts '[]' 5000 "${rest[@]}" REVIEW=failure PUBLISH=skipped
+check "that review failed: not merged" 'untouched && stopped "the review did not run through"'
+renew; pr "$c" > "$T/pr"; conflicts '[]' 5000 "${rest[@]}" COUNT=0
+check "another push during that review: its own run looks only at what is new" 'waits push "$b" "[]" 0'
+pushed; conflicts '[]' 5000 PART=used ANSWER='{"only_fix":false,"reason":"It adds a page."}'
+check "there was such a review before: not merged, and the comment says so" 'untouched && stopped "It adds a page. The one review for what comes with a conflict has been used."'
 
 # What a run does that starts while a merge waits, at the commit $a.
 renew; echo "$red" > "$T/runs"; merge; said; pr "$b" > "$T/pr"
 start PUSHED=true SEEN="$b" NOW="$begin"
-check "start: a push while the merge waits is followed, and no review runs" '[ "$(get follow) $(get head) $(get run)" = "true $b false" ]'
+check "start: a push while the merge waits is followed, and no review runs" '[ "$(get follow) $(get head) $(get run) $(get part) $(get agents)" = "true $b false true 0" ]'
 start PUSHED=true SEEN="$b" NOW=$((begin + 90000))
 check "start: after a day it is too late" '[ "$(get follow)" = late ]'
+{ review "$a" 07:00; review "$a" 07:30 "$part"; } | jq -s . > "$T/reviews"; start PUSHED=true SEEN="$b" NOW="$begin"
+check "start: there was a review of what came with a conflict: no second one" '[ "$(get follow) $(get part)" = "true used" ]'
+start PUSHED=true SEEN="$c" NOW="$begin"
+check "start: a newer push has its own run" '[ "$out" = run=false ] && grep -q "Newer commits" "$T/summary"'
+{ pr "$a"; pr "$a"; pr "$b"; } > "$T/pr"; start PUSHED=true SEEN="$b" NOW="$begin"
+check "start: GitHub still names the commit before the push: waited for" '[ "$(get follow)" = true ]'
 pr "$a" > "$T/pr"; start PUSHED=true SEEN="$a" NOW="$begin"
 check "start: the push of the fixer, whose checks were waited for already, is no fix" '[ "$out" = run=false ]'
 SET=auto-merge start SEEN="$a" AT=2027-01-15T08:00:00Z
@@ -97,8 +129,30 @@ pr "$b" > "$T/pr"; said someone; start PUSHED=true SEEN="$b" NOW="$begin"
 check "start: only a comment of the workflow itself counts" '[ "$out" = run=false ]'
 fresh; echo "$red" > "$T/runs"; merge; said; pr "$b" > "$T/pr"; start PUSHED=true SEEN="$b" NOW="$begin"
 check "start: after a final no, a push does nothing" '[ "$out" = run=false ]'
-echo '[]' > "$T/comments"; start PUSHED=true SEEN="$b" NOW="$begin"
-check "start: a push starts no review, even without one so far" '[ "$out" = run=false ]'
+
+# GitHub starts nothing while there is a conflict, so the first run is the one of the push that resolves it.
+quiet() { renew; pr "$b" > "$T/pr"; echo '[]' > "$T/reviews"; }
+pushes() { start PUSHED=true SEEN="$b" NOW="$begin"; }
+quiet; pushes
+check "start: ready with a conflict: the push that resolves it starts the first review, with its usual size" '[ "$(get run) $(get head) $(get size) $(get agents) $(get follow)" = "true $b normal 3 " ]'
+quiet; label 06:00 reader | jq -s . > "$T/events"; pushes
+check "start: the label was set by someone without write access: no review" '[ "$out" = run=false ]'
+quiet; pr "$b" '{"draft":true}' > "$T/pr"; pushes
+check "start: a draft gets no review" '[ "$out" = run=false ]'
+quiet; pr "$b" '{"labels":[]}' > "$T/pr"; pushes
+check "start: without the label a push starts no review" '[ "$out" = run=false ]'
+quiet; echo '[]' > "$T/events"; pushes
+check "start: nobody knows who set the label: no review" '[ "$out" = run=false ]'
+quiet; echo x > "$T/comment"; echo '<!-- claude-review-merge {"state":"stopped"} -->' >> "$T/comment"; said; pushes
+check "start: the review failed and said so: a push starts no other" '[ "$out" = run=false ]'
+label 09:00 | jq -s . > "$T/events"; pushes
+check "start: the label was set again since: it does" '[ "$(get run)" = true ]'
+quiet; review "$a" 07:00 | jq -s . > "$T/reviews"; pushes
+check "start: reviewed after the label was set: the merge had its say, so nothing" '[ "$out" = run=false ]'
+label 08:00 | jq -s . > "$T/events"; pushes
+check "start: reviewed, then the label with a conflict: what came since the review is looked at, no second review" '[ "$(get follow) $(get run) $(get state | jq -r "[.for, .head] | join(\" \")")" = "true false conflict $a" ]'
+{ label 06:00; echo '{"event":"ready_for_review","actor":{"login":"someone"},"created_at":"2027-01-15T08:00:00Z"}'; } | jq -s . > "$T/events"; pushes
+check "start: the same if it became ready again with the label" '[ "$(get follow)" = true ]'
 check "the token is never shown" '! grep -q writer "$T/comment" "$T/log" "$T/summary"'
 
 finish "merge follow"

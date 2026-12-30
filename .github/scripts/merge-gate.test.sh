@@ -68,18 +68,6 @@ r checkout -q --orphan alone; fresh; gate "$easy" checks '["check"]'
 check "gate: nothing in common with the base branch: refused" 'refused "nothing in common"'
 
 # The way from the comment to the merge, through all three scripts.
-# round: the run that follows the push of what lies in the repository now.
-round() {
-  local new waited verdict
-  new=$(save)
-  rm -f "${T:?}"/{calls,comment}
-  pr "$new" > "$T/pr"
-  start PUSHED=true SEEN="$new" NOW="$begin"
-  [ "$(get follow)" = true ] || return 1
-  waited=$(get state)
-  verdict=$(cd "$repo" && STATE="$waited" HEAD="$new" BASE=main GH_TOKEN=reader bash "$here/merge-gate.sh")
-  merge REVIEW=skipped PUBLISH=skipped COUNT= FOLLOW=true STATE="$waited" HEAD="$new" JUDGE=success REFUSED="$(sed -n 's/^refused=//p' <<< "$verdict")" ASK="$(sed -n 's/^ask=//p' <<< "$verdict")" ANSWER='{"only_fix":true,"reason":"x"}'
-}
 from "$easy"; renew; pr "$easy" > "$T/pr"; echo "$red" > "$T/runs"; merge HEAD="$easy"; said
 put app.txt 1 try work; round; said
 check "from red to red: the second comment waits for the fix of the new commit" 'waits checks "$(r rev-parse HEAD)" "[\"check\"]" 1'
@@ -91,6 +79,65 @@ check "from a conflict to green: merged without the user" 'merged "$(r rev-parse
 from "$easy"; renew; pr "$easy" > "$T/pr"; echo "$red" > "$T/runs"; merge HEAD="$easy"; said; echo "$green" > "$T/runs"
 put .github/workflows/ci.yml off; round
 check "green by a changed workflow: not merged" 'untouched && stopped ".github/workflows/ci.yml"'
+
+# moves TEXT: the base branch changes the line that the pull request changes too, so there is a conflict again.
+moves() {
+  local mine
+  mine=$(r rev-parse HEAD)
+  r checkout -q -f --detach refs/remotes/origin/main
+  put app.txt "$1" 2 3
+  r update-ref refs/remotes/origin/main "$(save)"
+  r checkout -q -f -B fix "$mine"
+}
+resolve() { r merge -q refs/remotes/origin/main > /dev/null 2>&1; put app.txt "$1" 2 3; }
+# conflicted: a pull request that was reviewed and waits for the solution of its first conflict.
+conflicted() { r update-ref refs/remotes/origin/main "$base"; from "$hard"; renew; pr "$hard" "$conflict" > "$T/pr"; merge HEAD="$hard"; said; }
+
+conflicted
+resolve one; MORE=$conflict round; first=$(waits conflict "$(r rev-parse HEAD)" "[]" 0 && echo yes); said; moves second
+resolve two; MORE=$conflict round; second=$(waits conflict "$(r rev-parse HEAD)" "[]" 0 && echo yes); said; moves third
+resolve three; MORE=$conflict round; third=$(waits conflict "$(r rev-parse HEAD)" "[]" 0 && echo yes); said; moves fourth
+resolve four; round
+check "conflict after conflict: none takes the label off, and none counts as an attempt" '[ "$first $second $third" = "yes yes yes" ] && merged "$(r rev-parse HEAD)"'
+
+from "$easy"; renew; pr "$easy" > "$T/pr"; echo "$red" > "$T/runs"; merge HEAD="$easy"; said
+put app.txt 1 try work; round; said
+put app.txt 1 again work; round
+check "red, and red after two fixes: the label goes off" 'untouched && stopped "That is after 2 fixes"'
+r update-ref refs/remotes/origin/main "$base"; from "$hard"; renew; pr "$hard" > "$T/pr"; echo "$red" > "$T/runs"; merge HEAD="$hard"; said
+put app.txt try 2 3; MORE=$conflict round; said
+check "a conflict after a fix of a red check: what was red is kept, without an attempt" 'waits conflict "$(r rev-parse HEAD)" "[\"check\"]" 0'
+resolve one; round; said
+check "still red after the conflict: that is the first failed fix" 'waits checks "$(r rev-parse HEAD)" "[\"check\"]" 1'
+put app.txt two 2 3; round
+check "and the next one is the last" 'untouched && stopped "That is after 2 fixes"'
+
+conflicted
+resolve both; put new.txt more; YES=false round
+check "more than the conflict needs: that part is reviewed, then it is merged" '[ $reviewed = true ] && merged "$(r rev-parse HEAD)"'
+conflicted
+resolve both; put new.txt more; YES=false FOUND=2 round
+check "the review of that part leaves a finding open: the label goes off" '[ $reviewed = true ] && untouched && stopped "findings of the review are open"'
+conflicted
+resolve both; put new.txt more; YES=false MORE=$conflict round; said
+check "a conflict right after that review: the merge waits again" '[ $reviewed = true ] && waits conflict "$(r rev-parse HEAD)" "[]" 0'
+moves again; resolve again; put new.txt even more; YES=false round
+check "more than the conflict needs a second time: no review, and the label goes off" '[ $reviewed = false ] && untouched && stopped "has been used"'
+from "$easy"; renew; pr "$easy" > "$T/pr"; echo "$red" > "$T/runs"; merge HEAD="$easy"; said; echo "$green" > "$T/runs"
+put app.txt 1 fixed work; put new.txt more; YES=false round
+check "more than a red check needs: no review, and the label goes off" '[ $reviewed = false ] && untouched && stopped "may do more"'
+conflicted
+resolve both; put .github/workflows/ci.yml off; YES=false round
+check "a changed workflow with the conflict: no review, and the label goes off" '[ $reviewed = false ] && untouched && stopped ".github/workflows/ci.yml"'
+
+# review-range.sh, in another checkout: the review sees the same as merge-gate.sh, though the tree is new there.
+conflicted
+resolve both; put new.txt more; new=$(save); r push -q "$T/origin.git" 2> /dev/null; git clone -q "$repo" "$T/clone"
+git -C "$T/clone" update-ref refs/remotes/origin/main "$(r rev-parse refs/remotes/origin/main)"
+out=$(cd "$T/clone" && STATE="$(jq -nc --arg head "$hard" '{head: $head}')" HEAD="$new" BASE=main REMOTE_URL="$repo" bash "$here/review-range.sh")
+check "the range of that review: only what was changed by hand" '[ "$(git -C "$T/clone" diff --name-only $(get range) | xargs)" = "app.txt new.txt" ] && git -C "$T/clone" diff $(get range) -- app.txt | grep "^-<<<<<<<" > /dev/null'
+out=$(cd "$T/clone" && STATE="$(jq -nc --arg head "$c" '{head: $head}')" HEAD="$new" BASE=main REMOTE_URL="$T/none" bash "$here/review-range.sh" 2> /dev/null); code=$?
+check "without the old commit there is no range, and the review fails" '[ $code -ne 0 ] && [ -z "$out" ]'
 
 check "the token is never shown" '! grep -q writer "$T/comment" "$T/log" "$T/summary"'
 
