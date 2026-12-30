@@ -3,7 +3,7 @@
 # Prints the step outputs `run`, `head`, `fixer`, `size`, `agents` (how many the review may start), `model` (theirs), `effort` (of the whole review), `merge` (true: reviewed before, only the merge of `head` is left)
 # and, if a review that was due cannot run, `reason`.
 # After a push (PUSHED) a review starts only if the user asked for the merge and there was none yet: GitHub starts nothing while a pull request has a conflict.
-# If the merge waits for a fix, it prints `follow` (true, or late: the time for it is over), `head` (the pushed commit), `state` (what merge.sh left in its comment)
+# If the merge waits for a fix, it prints `follow` (true, late: the time for it is over, or newer: there are newer commits, so all that is left is to see whether they have a run), `head` (the pushed commit), `state` (what merge.sh left in its comment)
 # and `part` (true: if the push does more than resolve a conflict, that part gets a review; used: it had one), with `agents` and so on for that review.
 # Env: PUSHED (true: this run started with a push), AT (when the pull request was changed last, as of the start of this run), NOW (only in tests), SET (the label this run started with, if any), ACTOR (who set it), SEEN (the head commit at that time), LABEL MERGE_LABEL, SIZE (of the repository: normal, large or deep), HAS_TOKEN HAS_FIXER, PR, GITHUB_REPOSITORY.
 set -euo pipefail
@@ -52,23 +52,27 @@ if [ "${PUSHED:-}" = true ]; then
   last=$(said)
   reviews=$(reviews)
   state=$(waiting "$last")
-  if [ -z "$state" ]; then
-    unheard "$last" "$reviews" || skip "No merge waits for a fix."
-    # Reviewed before, so all that is left is the merge. What was pushed since the review is looked at like a fix.
-    [ -z "$reviews" ] || state=$(jq -nc --arg head "$(tail -n 1 <<< "$reviews" | cut -d' ' -f2)" '{state: "waiting", for: "conflict", head: $head, checks: [], tries: 0, until: 0}')
+  # First, as a new decision also ends the attempts and the deadline of a merge that waits.
+  if unheard "$last" "$reviews"; then
+    # Reviewed before, so all that is left is the merge. What was pushed since the review, or since the commit that needs a fix, is looked at like a fix.
+    if [ -n "$state" ]; then head=$(jq -r .head <<< "$state"); else head=$(tail -n 1 <<< "$reviews" | cut -d' ' -f2); fi
+    state=""
+    [ -z "$reviews" ] || state=$(jq -nc --arg head "$head" '{state: "waiting", for: "conflict", head: $head, checks: [], tries: 0, until: 0}')
+  elif [ -z "$state" ]; then
+    skip "No merge waits for a fix."
   fi
 fi
 if [ -n "${state:-}" ]; then
   # The push of the fixer, or of the merge itself: its checks were waited for already.
   [ "$(jq -r .head <<< "$state")" != "$SEEN" ] || skip "This commit is the one that needs a fix."
-  # A newer push has its own run, which looks at all of it. GitHub may still name the commit before this one for a moment.
+  follow=true
+  # A newer push has its own run, which looks at all of it, unless it has a conflict: merge.sh finds out. GitHub may still name the commit before this one for a moment.
   for nap in 20 20 20 0; do
     head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)
     [ "$head" != "$SEEN" ] || break
-    [ "$nap" -gt 0 ] || skip "Newer commits were pushed. Their own run decides."
+    [ "$nap" -gt 0 ] || follow=newer
     sleep "$nap"
   done
-  follow=true
   # A conflict has no deadline.
   [ "$(jq -r .for <<< "$state")" = conflict ] || [ "$(jq .until <<< "$state")" -gt "${NOW:-$(date +%s)}" ] || follow=late
   part=true
