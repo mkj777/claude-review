@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Runs in the job `compare`, before the model of the job `judge`, in a checkout of HEAD with all branches: finds out what was changed by hand since the commit whose merge failed, and refuses what is never merged by itself.
-# Prints the step outputs `refused` (why not, if so), or `ask` (true: the model decides about the rest; false: nothing was changed by hand), `old`, `tree` (what `old` would be with the base branch merged in; HEAD is compared with it. Only for tests, as it is only in this checkout), `reason` (why the merge failed), `red` (the names of the red checks as JSON)
+# Runs in the job `judge`, before the model, in a checkout of HEAD with all branches: finds out what was changed by hand since the commit whose merge failed, and refuses what is never merged by itself.
+# Prints the step outputs `refused` (why not, if so), or `ask` (true: the model decides about the rest; false: nothing was changed by hand), `old`, `tree` (what `old` would be with the base branch merged in; HEAD is compared with it), `reason` (why the merge failed), `red` (the names of the red checks as JSON)
 # and, after a conflict, `part` (what PART says: whether a review may look at what the push does beyond that).
 # Env: STATE PART (of review-start.sh), HEAD, BASE (the base branch), GH_TOKEN (reads the checks) GITHUB_REPOSITORY; REMOTE_URL only in tests.
 set -uo pipefail

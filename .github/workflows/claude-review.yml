@@ -2,7 +2,7 @@ name: Claude Review
 
 on:
   pull_request:
-    types: [opened, ready_for_review, labeled, synchronize]
+    types: [ready_for_review, labeled, synchronize]
 
 # This repository reviews itself with the version in the pull request, so a change to the flow has run once before it is live.
 jobs:
@@ -12,7 +12,7 @@ jobs:
       contents: read
       pull-requests: write
       checks: read
-      statuses: write
+      statuses: read
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       FIXER_TOKEN: ${{ secrets.FIXER_TOKEN }}
