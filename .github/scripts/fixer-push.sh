@@ -6,7 +6,6 @@
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/lib.sh"
-g() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
 
 # GitHub takes 65,536 characters in one comment, so a longer text becomes several, cut between two lines.
 say() {

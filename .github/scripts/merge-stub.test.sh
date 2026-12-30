@@ -20,7 +20,9 @@ echo "${GH_TOKEN:-} $*" >> calls
 case "$*" in
   "pr comment"*) while [ $# -gt 0 ]; do [ "$1" = --body ] && printf '%s\n' "$2" > comment; shift; done ;;
   *"/issues/7/comments"*) jqs "$@" < comments ;;
-  *"/pulls/7/reviews"*) echo 1 ;;
+  *"/issues/7/events"*) jqs "$@" < events ;;
+  *"/pulls/7/reviews"*) jqs "$@" < reviews ;;
+  *"/collaborators/reader/permission "*) echo read ;;
   *"/permission "*) echo admin ;;
   *"/contents/.github/workflows/claude-review.yml?ref=main "*) cat caller ;;
   *DELETE*"/labels/auto-merge") ;;
@@ -45,10 +47,15 @@ own=$(job "review / merge" in_progress "")
 green=$(runs "$own" "$(job check completed success)" "$(job other completed skipped)")
 waiting=$(runs "$own" "$(job check in_progress "")")
 
+# review COMMIT TIME [MARKER]: a review of this workflow, and label TIME [LOGIN]: who set the label for the merge, both at that time on 2027-01-15.
+review() { jq -nc --arg id "$1" --arg at "2027-01-15T$2:00Z" --arg more "${3:-}" '{user: {login: "github-actions[bot]"}, submitted_at: $at, commit_id: $id, body: ("x\n\n" + $more + "<!-- claude-review -->")}'; }
+label() { jq -nc --arg at "2027-01-15T$1:00Z" --arg by "${2:-someone}" '{event: "labeled", label: {name: "auto-merge"}, actor: {login: $by}, created_at: $at}'; }
+part='<!-- claude-review-part -->'
+
 begin=1800000000
 took() { echo $(($(cat "$T/clock") - begin)); }
 # merge [NAME=VALUE...]: one run. The files pr, runs, statuses, merge and update hold what GitHub answers, one line per call.
-fresh() { rm -f "$T"/{calls,comment,summary}; pr "$a" > "$T/pr"; echo "$green" > "$T/runs"; echo '{"statuses":[]}' > "$T/statuses"; echo ok > "$T/merge"; echo "{\"sha\":\"$c\"}" > "$T/update"; echo "$begin" > "$T/clock"; echo '    types: [ready_for_review, labeled] # not synchronize' > "$T/caller"; }
+fresh() { rm -f "$T"/{calls,comment,summary}; pr "$a" > "$T/pr"; echo "$green" > "$T/runs"; echo '{"statuses":[]}' > "$T/statuses"; echo ok > "$T/merge"; echo '[]' > "$T/comments"; review "$a" 07:00 | jq -s . > "$T/reviews"; label 06:00 | jq -s . > "$T/events"; echo "{\"sha\":\"$c\"}" > "$T/update"; echo "$begin" > "$T/clock"; echo '    types: [ready_for_review, labeled] # not synchronize' > "$T/caller"; }
 merge() {
   env GH_TOKEN=reader FIXER=writer MERGE= HEAD="$a" REVIEW=success PUBLISH=success PUSH=skipped COUNT=0 HAS_FIXER=true PUSHED= VERDICT= "$@" \
     bash "$here/merge.sh" > "$T/log" 2>&1
@@ -65,6 +72,27 @@ behind='{"mergeable_state":"behind"}'
 # Like fresh, but a push starts the workflow, so a red check or a conflict leaves the label on.
 renew() { fresh; echo '    types: [ready_for_review, labeled, synchronize]' > "$T/caller"; }
 state() { sed -n 's/^<!-- claude-review-merge \(.*\) -->$/\1/p' "$T/comment"; }
+# round: the run that follows the push of what lies in the repository $repo now. YES is what the model says to it, FOUND how many findings a review has if there is one,
+# and AFTER [NAME=VALUE...] what its fixer did. $reviewed says whether there was a review.
+round() {
+  local new waited verdict yes=${YES:-true} more=()
+  new=$(save)
+  rm -f "${T:?}"/{calls,comment}
+  pr "$new" "${MORE:-{\}}" > "$T/pr"
+  start PUSHED=true SEEN="$new" NOW="$begin"
+  [ "$(get follow)" = true ] || return 1
+  waited=$(get state)
+  verdict=$(cd "$repo" && STATE="$waited" PART=$(get part) HEAD="$new" BASE=main GH_TOKEN=reader bash "$here/merge-gate.sh")
+  of() { sed -n "s/^$1=//p" <<< "$verdict"; }
+  # As the job \`judge\` decides it in review.yml.
+  reviewed=false
+  if [ "$(of part)" = true ] && [ "$(of ask)" = true ] && [ "$yes" = false ]; then
+    reviewed=true more=(REVIEW=success PUBLISH=success COUNT="${FOUND:-0}")
+    jq -c --argjson new "$(review "$new" 09:00 "$part")" '. + [$new]' "$T/reviews" > "$T/reviews.new" && mv "$T/reviews.new" "$T/reviews"
+  fi
+  merge REVIEW=skipped PUBLISH=skipped COUNT= FOLLOW=true STATE="$waited" HEAD="$new" JUDGE=success REFUSED="$(of refused)" ASK="$(of ask)" RED="$(of red)" PART="$(of part)" \
+    ANSWER="{\"only_fix\":$yes,\"reason\":\"x\"}" "${more[@]}" "$@"
+}
 # waits FOR HEAD CHECKS TRIES: not merged, the label is on, and the comment says what the merge waits for.
 waits() {
   untouched && ! grep -q DELETE "$T/calls" && grep -q "^Not merged yet: " "$T/comment" \

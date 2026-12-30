@@ -54,3 +54,25 @@ checks() {
 
 # Reads names of checks, one per line, and prints them as a JSON array that can stand in a comment.
 names() { jq -Rnc '[inputs | gsub("[<>@`[:cntrl:]]"; "") | .[0:200]]'; }
+
+g() { git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
+
+# since OLD HEAD BASE: what git makes of the commit OLD and the part of the base branch that is in HEAD, with conflict markers where it cannot decide.
+# HEAD is compared with that, so what came from the base branch does not count as changed by hand, whether it was merged or rebased.
+# Prints the tree and whether there was a conflict (true or false), or why it is not known. Needs a checkout with all branches.
+since() {
+  local base merged rc
+  # After a rebase the old commit is on no branch any more.
+  if ! g cat-file -e "$1^{commit}" 2> /dev/null; then
+    g fetch -q --no-tags --no-write-fetch-head "${REMOTE_URL:-https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git}" "$1" > /dev/null 2>&1 \
+      || { echo "the commit before the new ones could not be read."; return 1; }
+  fi
+  base=$(g merge-base "$2" "refs/remotes/origin/$3") || { echo "the new commits have nothing in common with the base branch."; return 1; }
+  merged=$(g merge-tree --write-tree --no-messages "$1" "$base" 2> /dev/null)
+  rc=$?
+  case $rc in
+    0) echo "$(head -n 1 <<< "$merged") false" ;;
+    1) echo "$(head -n 1 <<< "$merged") true" ;;
+    *) echo "the new commits could not be compared with the ones before."; return 1 ;;
+  esac
+}
