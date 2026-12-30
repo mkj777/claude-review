@@ -64,13 +64,13 @@ check "still red after the second fix: that was the last one" 'untouched && stop
 pushed; pr "$b" "$conflict" > "$T/pr"; follow 0
 check "a conflict after the fix: waits again, and nobody knows yet whether the check is fixed" 'waits conflict "$b" "[\"check\"]" 0 && [ "$(state | jq .left)" -le 5000 ] && [ "$(state | jq .left)" -gt 4900 ]'
 # conflicts CHECKS LEFT [NAME=VALUE...]: the same when $a had a conflict, long ago.
-conflicts() { follow 1 STATE="$(jq -nc --arg head "$a" --argjson checks "$1" --argjson left "$2" --argjson until "$((begin - 90000))" '{state: "waiting", for: "conflict", head: $head, checks: $checks, tries: 1, until: $until} + if $left then {left: $left} else {} end')" "${@:3}"; }
+conflicts() { follow 0 STATE="$(jq -nc --arg head "$a" --argjson checks "$1" --argjson left "$2" --argjson until "$((begin - 90000))" '{state: "waiting", for: "conflict", head: $head, checks: $checks, tries: 0, until: $until} + if $left then {left: $left} else {} end')" "${@:3}"; }
 pushed; echo "$red" > "$T/runs"; conflicts '["check"]' 5000
-check "red after a conflict: only the time before the conflict counts" 'untouched && stopped "That is after 2 fixes"'
+check "red after a conflict: only the time before the conflict counts" 'waits checks "$b" "[\"check\"]" 1 && [ "$(state | jq .until)" = $((begin + 5000)) ]'
 pushed; echo "$red" > "$T/runs"; conflicts '[]' null
-check "red for the first time after a conflict: no attempt, and a whole day for the fix" 'waits checks "$b" "[\"check\"]" 1 && [ "$(state | jq .until)" -ge $((begin + 86400)) ]'
+check "red for the first time after a conflict: no attempt, and a whole day for the fix" 'waits checks "$b" "[\"check\"]" 0 && [ "$(state | jq .until)" -ge $((begin + 86400)) ]'
 pushed; echo "$red" > "$T/runs"; conflicts '["check"]' 30 ANSWER='{"only_fix":true}'
-check "red after a conflict, and the time from before it ran out: not merged" 'untouched && stopped "Not merged"'
+check "red after a conflict, and the time from before it ran out: not merged" 'untouched && stopped "The time for a fix is over"'
 pushed; runs "$own" "$(job check completed success)" "$(job other in_progress "")" > "$T/runs"; { pr "$b"; pr "$b"; pr "$b"; pr "$b" "$conflict"; } > "$T/pr"; follow 0
 check "a conflict after the check became green: it does not count as red any more" 'waits conflict "$b" "[]" 0'
 renew; { pr "$a"; pr "$c" "$conflict"; } > "$T/pr"; merge
@@ -97,7 +97,7 @@ check "a finding stays open: not merged" 'untouched && stopped "findings of the 
 pushed; conflicts '[]' 5000 "${rest[@]}" REVIEW=failure PUBLISH=skipped
 check "that review failed: not merged" 'untouched && stopped "the review did not run through"'
 renew; pr "$c" > "$T/pr"; conflicts '[]' 5000 "${rest[@]}" COUNT=0
-check "another push during that review: its own run looks only at what is new" 'waits push "$b" "[]" 1'
+check "another push during that review: its own run looks only at what is new" 'waits push "$b" "[]" 0'
 pushed; conflicts '[]' 5000 PART=used ANSWER='{"only_fix":false,"reason":"It adds a page."}'
 check "there was such a review before: not merged, and the comment says so" 'untouched && stopped "It adds a page. The one review for what comes with a conflict has been used."'
 
