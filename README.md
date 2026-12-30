@@ -89,7 +89,7 @@ Der Pflicht-Check `review / settled` sperrt den Merge, bis Review und Fixer fert
 | ist „ready“, das Review oder der Fixer läuft | gesperrt |
 | hat einen neuen Commit vom Fixer, der noch nicht fertig ist | gesperrt |
 | ist durch, auch mit offenen Funden | frei, du entscheidest |
-| ist durch, und du pushst noch etwas | nach wenigen Sekunden wieder frei, ohne neues Review |
+| ist durch, und du pushst noch etwas | nach etwa einer halben Minute wieder frei, ohne neues Review |
 | hat ein ausgefallenes oder noch gar kein Review | gesperrt, bis `review-again` es nachholt |
 | kommt von einem Bot oder aus einem Fork | frei, denn er bekommt kein Review |
 
