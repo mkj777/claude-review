@@ -7,8 +7,7 @@ Review, Fixer und Auto-Merge für Pull Requests, an einer Stelle für alle meine
 1. Du drückst „Ready for review“, und Opus 5.6 prüft den PR genau einmal, vorher nicht. Einen kleinen PR liest ein Claude allein. Einen größeren teilt es auf bis zu drei Agenten auf, die gleichzeitig lesen und Funde am Code nachprüfen. Wie viele es sein dürfen, [stellst du ein](#wie-groß-ein-review-wird). Das Review kommentiert nur.
 2. Gibt es Funde, geht Sonnet 5.6 sie genau einmal an. Die Änderungen werden getestet, bevor sie im PR landen. Schlagen die Tests fehl, gibt es einen zweiten Versuch, danach bleibt der PR, wie er war.
 3. Ein Kommentar sagt, was geändert wurde und was offen ist.
-4. Erst jetzt lässt GitHub den PR mergen, auch von Hand, siehe [unten](#mergen-erst-wenn-alles-fertig-ist).
-5. Trägt der PR das Label `auto-merge`, wird er danach gemerged. Ohne das Label merged ihn niemand.
+4. Trägt der PR das Label `auto-merge`, wird er danach gemerged. Ohne das Label merged ihn niemand.
 
 Es gibt keine Obergrenze für Funde oder Arbeitsschritte. Nur wenn ein Lauf hängt, ist nach einer Stunde Schluss.
 
@@ -73,37 +72,12 @@ Das gibt es nur, wenn in der `claude-review.yml` des Repos auch `synchronize` st
 ```yaml
 on:
   pull_request:
-    types: [opened, ready_for_review, labeled, synchronize]
+    types: [ready_for_review, labeled, synchronize]
 ```
 
 Ohne das geht das Label wie bei jedem anderen Grund ab.
 
 **Für Programme:** Jeder dieser Kommentare von `github-actions[bot]` endet mit einer Zeile `<!-- claude-review-merge {…} -->`, und die neueste gilt, solange das Label dran ist. `state` ist `waiting` oder `stopped` (endgültig). Bei `waiting` sagt `for`, worauf: `checks`, `conflict` oder `push` (ein Push kam dazwischen und wird geprüft). Dazu kommen `head` (der Commit, der scheiterte), `checks` (Namen der roten Checks; bei `conflict` die, die vorher rot waren und seitdem nicht grün), `tries` (vergebliche Korrekturen roter Checks) und `until` (Unix-Zeit). Bei `conflict` gilt `until` nicht, dort sagt `left`, wie viele Sekunden für rote Checks danach noch bleiben. `open` steht nur da, wenn es weitere Checks gibt, die schon einmal rot waren und vor dem Merge grün sein müssen, ohne dass sie als Versuch zählen.
-
-## Mergen erst, wenn alles fertig ist
-
-Der Pflicht-Check `review / settled` sperrt den Merge, bis Review und Fixer fertig sind. Er gilt für alle, auch für Admins und für `auto-merge`.
-
-| Der PR | Merge |
-|---|---|
-| ist „ready“, das Review oder der Fixer läuft | gesperrt |
-| hat einen neuen Commit vom Fixer, der noch nicht fertig ist | gesperrt |
-| ist durch, auch mit offenen Funden | frei, du entscheidest |
-| ist durch, und du pushst noch etwas | nach etwa einer halben Minute wieder frei, ohne neues Review |
-| hat ein ausgefallenes oder noch gar kein Review | gesperrt, bis `review-again` es nachholt |
-| kommt von einem Bot oder aus einem Fork | frei, denn er bekommt kein Review |
-
-Die Sperre ist ein eigenes Ruleset `claude-review` für den Standardbranch. Die anderen Pflicht-Checks und Schutzregeln des Repos bleiben, wie sie sind. Direkt auf den Standardbranch pushen geht mit der Sperre nicht mehr, nur noch über einen PR.
-
-**Im Notfall trotzdem mergen,** etwa wenn das Claude-Limit voll ist oder GitHub Actions ausfällt:
-
-```
-node connect.mjs pass mkj777/REPO 123
-```
-
-Das hilft auch, wenn ein PR aus einem anderen Grund gesperrt bleibt, obwohl alles fertig ist. Es gibt nur den neuesten Commit dieses PRs frei. Die anderen Pflicht-Checks gelten weiter, und der nächste Push ist wieder gesperrt. Ohne Rechner geht es im Browser: im Repo unter „Settings → Rules → Rulesets“ `claude-review` auf „Disabled“ stellen, mergen und wieder auf „Active“ stellen.
-
-Repos mit `--by-label` haben keine Sperre, denn dort bekommen die meisten PRs nie ein Review.
 
 ## In einem Repo einschalten
 
@@ -111,9 +85,7 @@ Repos mit `--by-label` haben keine Sperre, denn dort bekommen die meisten PRs ni
 node connect.mjs on mkj777/REPO
 ```
 
-Das setzt die Tokens und die Labels und öffnet einen Entwurf-PR mit einer kleinen Datei, `.github/workflows/claude-review.yml`. Nach dem Merge läuft es. Führ den Befehl dann noch einmal aus: Erst das zweite Mal schaltet die Sperre ein, vorher würde sie jeden PR festhalten.
-
-In einem Repo, das schon angeschlossen ist, geht es genauso. Fehlt seiner Datei etwas für die Sperre, öffnet der erste Aufruf dafür einen PR. Offene PRs, deren Review schon da ist, gibt der Befehl beim Einschalten frei. `node connect.mjs on --all` macht das für alle angeschlossenen Repos.
+Das setzt die Tokens und die Labels und öffnet einen Entwurf-PR mit einer kleinen Datei, `.github/workflows/claude-review.yml`. Nach dem Merge läuft es.
 
 | Option | Wofür |
 |---|---|
@@ -122,12 +94,12 @@ In einem Repo, das schon angeschlossen ist, geht es genauso. Fehlt seiner Datei 
 | `--tests-on windows-latest` | Wo das läuft, sonst Linux |
 | `--size large` | Wie groß ein Review wird, sonst `normal` |
 
-Ausschalten: `node connect.mjs off mkj777/REPO`. Das nimmt zuerst die Sperre weg. Schaltest du nur den Workflow in GitHub aus, bleibt sie, und kein PR lässt sich mehr mergen. Wieder an geht es mit demselben `on`-Befehl.
+Ausschalten: `gh workflow disable claude-review.yml -R mkj777/REPO`. Wieder an geht es mit demselben `on`-Befehl.
 
 ## Was ein Repo selbst bestimmt
 
 - **Ob „Ready for review“ ein Review startet:** das Ereignis `ready_for_review` in seiner `claude-review.yml`. Ohne es starten nur die Labels eins.
-- **Ob `auto-merge` auf eine Korrektur wartet und nach einem Konflikt weitergeht:** das Ereignis `synchronize` in derselben Datei. Die Sperre braucht es auch, dazu `opened` und `statuses: write`.
+- **Ob `auto-merge` auf eine Korrektur wartet und nach einem Konflikt weitergeht:** das Ereignis `synchronize` in derselben Datei.
 - **Was geprüft wird:** `check` in derselben Datei, ein Befehl pro Zeile. `check-docs` ersetzt ihn, wenn der Fixer nur Markdown oder `docs/` geändert hat. `BASE` ist der Commit des Zielbranches, `HEAD~1` der Stand vor dem Fixer.
 - **Was dafür installiert wird:** Liegen `pnpm-lock.yaml`, `Cargo.toml` oder `src-tauri/Cargo.toml` im Repo, kommen Node 24 mit pnpm und Rust von selbst. Braucht es etwas anderes, beschreibt das Repo es in `.github/actions/setup/action.yml`; dann gilt nur das.
 - **Wie groß ein Review wird:** `size` in derselben Datei.
@@ -152,7 +124,7 @@ Beide laufen nach einem Jahr ab. Dann steht es als Kommentar im PR, und derselbe
 
 ## Etwas ist kaputt
 
-Auf dem letzten PR hier „Revert“ drücken und den neuen PR mergen. Danach haben alle Repos wieder den Stand davor. Setzt der Ablauf danach `review / settled` nicht mehr, nimm auch die Sperre weg, mit `off` oder im Ruleset. Ausgefallene Reviews startet das Label `review-again` neu.
+Auf dem letzten PR hier „Revert“ drücken und den neuen PR mergen. Danach haben alle Repos wieder den Stand davor. Ausgefallene Reviews startet das Label `review-again` neu.
 
 ## Etwas ändern
 

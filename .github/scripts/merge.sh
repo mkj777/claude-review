@@ -179,8 +179,6 @@ while [ "$(clock)" -lt "$end" ]; do
       if [[ "$new" =~ ^[0-9a-f]{40}$ ]]; then
         note "The base branch was merged into the pull request, as this repository only merges what is up to date."
         want=$new since=$(clock) busy=$(clock)
-        # The run of this push waits for this one, so it cannot open the lock.
-        mark success "$new" "$DONE" || true
       fi
     elif grep -q 'HTTP 409' <<< "$answer"; then
       conflict

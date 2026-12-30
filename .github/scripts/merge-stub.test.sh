@@ -29,7 +29,6 @@ case "$*" in
   *"/pulls/7/merge "*) line=$(next merge); [ "$line" = ok ] || { printf '{"message":"x"}gh: %b\n' "$line" >&2; exit 1; } ;;
   *"POST repos/o/r/merges"*) line=$(next update); case "$line" in *HTTP*) echo "gh: $line" >&2; exit 1 ;; *) echo "$line" ;; esac ;;
   *"/check-runs"*) line=$(next runs); case "$line" in *HTTP*) echo "gh: $line" >&2; exit 1 ;; *) jqs "$@" <<< "$line" ;; esac ;;
-  *"POST repos/o/r/statuses/"*) line=$(next marks); [ "$line" = ok ] || { echo "gh: $line" >&2; exit 1; } ;;
   *"/status?"*) next statuses | jqs "$@" ;;
   *"/pulls/7" | *"/pulls/7 --jq"*) next pr | jqs "$@" ;;
 esac
@@ -56,7 +55,7 @@ part='<!-- claude-review-part -->'
 begin=1800000000
 took() { echo $(($(cat "$T/clock") - begin)); }
 # merge [NAME=VALUE...]: one run. The files pr, runs, statuses, merge and update hold what GitHub answers, one line per call.
-fresh() { rm -f "$T"/{calls,comment,summary}; pr "$a" > "$T/pr"; echo "$green" > "$T/runs"; echo '{"statuses":[]}' > "$T/statuses"; echo ok > "$T/merge"; echo ok > "$T/marks"; echo '[]' > "$T/comments"; review "$a" 07:00 | jq -s . > "$T/reviews"; label 06:00 | jq -s . > "$T/events"; echo "{\"sha\":\"$c\"}" > "$T/update"; echo "$begin" > "$T/clock"; echo '    types: [ready_for_review, labeled] # not synchronize' > "$T/caller"; }
+fresh() { rm -f "$T"/{calls,comment,summary}; pr "$a" > "$T/pr"; echo "$green" > "$T/runs"; echo '{"statuses":[]}' > "$T/statuses"; echo ok > "$T/merge"; echo '[]' > "$T/comments"; review "$a" 07:00 | jq -s . > "$T/reviews"; label 06:00 | jq -s . > "$T/events"; echo "{\"sha\":\"$c\"}" > "$T/update"; echo "$begin" > "$T/clock"; echo '    types: [ready_for_review, labeled] # not synchronize' > "$T/caller"; }
 merge() {
   env GH_TOKEN=reader FIXER=writer MERGE= HEAD="$a" REVIEW=success PUBLISH=success PUSH=skipped COUNT=0 HAS_FIXER=true PUSHED= VERDICT= "$@" \
     bash "$here/merge.sh" > "$T/log" 2>&1
@@ -65,8 +64,6 @@ merged() { grep -q "^writer api -X PUT repos/o/r/pulls/7/merge -f sha=$1 -f merg
 untouched() { ! grep -q '/merge ' "$T/calls" && ! grep -q 'POST' "$T/calls"; }
 # stopped TEXT: not merged, the label is off, and the comment says why.
 stopped() { ! grep -q ' already\|^Merged' "$T/log" && grep -q "DELETE repos/o/r/issues/7/labels/auto-merge" "$T/calls" && grep -qF -- "$1" "$T/comment"; }
-# marked STATE COMMIT: that is what the status of the lock was set to last.
-marked() { grep 'statuses/' "$T/calls" | tail -n 1 | grep -q "^reader api -X POST repos/o/r/statuses/$2 -f state=$1 -f context=review / settled "; }
 silent() { untouched && [ ! -e "$T/comment" ] && ! grep -q DELETE "$T/calls"; }
 
 fixed=(COUNT=2 PUSH=success PUSHED="$b" VERDICT=settled)
