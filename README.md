@@ -63,7 +63,7 @@ Label wegnehmen beendet das Warten. Wurde ein Check ohne Push grün, etwa weil e
 
 - **Er zählt nicht.** Ein Konflikt ist kein Versuch und hat keine Frist, egal wie oft er kommt. War vorher ein Check rot, steht dessen Frist so lange still, und er muss danach grün sein.
 - **Ändert der Push mehr als nötig,** prüft ein kleines Review nur diesen Teil: ein Opus 5.6 ohne Agenten. Danach geht es weiter wie nach dem ersten Review: Der Fixer geht Funde einmal an, und bleibt keiner offen, wird gemerged. Das gibt es höchstens einmal je PR. Beim nächsten Mal geht das Label ab.
-- **Hatte der PR den Konflikt schon, als er auf „ready“ ging oder das Label bekam,** startet GitHub da noch nichts. Der Push, der ihn löst, holt das nach, wenn `auto-merge` dran ist: Fehlt das Review noch, startet es jetzt. Gab es schon eins, wird wie oben nur geprüft, was seitdem von Hand geändert wurde.
+- **Hatte der PR den Konflikt schon, als er auf „ready“ ging oder das Label bekam,** startet GitHub da noch nichts. Der Push, der ihn löst, holt das nach, wenn `auto-merge` dran ist: Fehlt das Review noch, startet es jetzt. Gab es schon eins, wird wie oben nur geprüft, was seitdem von Hand geändert wurde. Setzt du das Label während eines Konflikts neu, beginnen auch Versuche und Frist von vorn.
 
 #### Was ein Repo dafür braucht
 
@@ -77,7 +77,7 @@ on:
 
 Ohne das geht das Label wie bei jedem anderen Grund ab.
 
-**Für Programme:** Jeder dieser Kommentare von `github-actions[bot]` endet mit einer Zeile `<!-- claude-review-merge {…} -->`, und die neueste gilt, solange das Label dran ist. `state` ist `waiting` oder `stopped` (endgültig). Bei `waiting` sagt `for`, worauf: `checks`, `conflict` oder `push` (ein Push kam dazwischen und wird geprüft). Dazu kommen `head` (der Commit, der scheiterte), `checks` (Namen der roten Checks; bei `conflict` die, die vorher rot waren und seitdem nicht grün), `tries` (vergebliche Korrekturen roter Checks) und `until` (Unix-Zeit). Bei `conflict` gilt `until` nicht, dort sagt `left`, wie viele Sekunden für rote Checks danach noch bleiben.
+**Für Programme:** Jeder dieser Kommentare von `github-actions[bot]` endet mit einer Zeile `<!-- claude-review-merge {…} -->`, und die neueste gilt, solange das Label dran ist. `state` ist `waiting` oder `stopped` (endgültig). Bei `waiting` sagt `for`, worauf: `checks`, `conflict` oder `push` (ein Push kam dazwischen und wird geprüft). Dazu kommen `head` (der Commit, der scheiterte), `checks` (Namen der roten Checks; bei `conflict` die, die vorher rot waren und seitdem nicht grün), `tries` (vergebliche Korrekturen roter Checks) und `until` (Unix-Zeit). Bei `conflict` gilt `until` nicht, dort sagt `left`, wie viele Sekunden für rote Checks danach noch bleiben. `open` steht nur da, wenn es weitere Checks gibt, die schon einmal rot waren und vor dem Merge grün sein müssen, ohne dass sie als Versuch zählen.
 
 ## In einem Repo einschalten
 

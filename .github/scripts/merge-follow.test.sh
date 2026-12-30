@@ -86,6 +86,29 @@ check "another push while its checks run: the same" silent
 pushed; pr "$b" '{"labels":[]}' > "$T/pr"; follow 0
 check "the label is off: nothing is merged or said" silent
 
+# GitHub starts no run for a push with a conflict, so the run before it has to say what the merge waits for.
+renew; pr "$c" "$conflict" > "$T/pr"; follow 1
+check "a newer push with a conflict: the merge waits for its solution, and all commits since the red check are looked at then" 'waits conflict "$a" "[\"check\"]" 1'
+renew; pr "$c" "$conflict" > "$T/pr"; follow 1 FOLLOW=newer JUDGE=skipped
+check "the same if the newer push was there from the start" 'waits conflict "$a" "[\"check\"]" 1'
+renew; { pr "$c" '{"mergeable":null}'; pr "$c" '{"mergeable":null}'; pr "$c" "$conflict"; } > "$T/pr"; follow 0 FOLLOW=newer JUDGE=skipped
+check "GitHub does not know yet whether the newer push has a conflict: waited for" 'waits conflict "$a" "[\"check\"]" 0'
+renew; { pr "$b"; pr "$b"; pr "$b"; pr "$b"; pr "$b"; pr "$c" '{"mergeable":null}'; pr "$c" "$conflict"; } > "$T/pr"; echo "$waiting" > "$T/runs"; follow 0
+check "the same while its checks run" 'waits conflict "$b" "[\"check\"]" 0'
+renew; pr "$c" > "$T/pr"; follow 0 FOLLOW=newer JUDGE=skipped
+check "a newer push without a conflict has its own run: nothing is said" silent
+
+# A check that turned red next to the conflict, so nobody waited for it.
+another=$(runs "$own" "$(job other completed success)")
+pushed; echo "$another" > "$T/runs"; conflicts '[]' 5000 RED='["check"]'
+check "red during a conflict, and it does not run after it: not merged" 'untouched && stopped "did not run on" && stopped "- check"'
+pushed; echo "$red" > "$T/runs"; conflicts '[]' 5000 RED='["check"]'
+check "red during a conflict and after it: no attempt yet" 'waits checks "$b" "[\"check\"]" 0'
+pushed; pr "$b" "$conflict" > "$T/pr"; conflicts '[]' 5000 RED='["check"]'
+check "red during a conflict, then the next conflict: it is kept, but not as an attempt" 'waits conflict "$b" "[]" 0 && [ "$(state | jq -c .open)" = "[\"check\"]" ]'
+kept=$(state); pushed; echo "$another" > "$T/runs"; follow 0 STATE="$kept"
+check "and it still has to run" 'untouched && stopped "did not run on" && stopped "- check"'
+
 # The push resolved a conflict and did more, and that was reviewed.
 rest=(REVIEW=success PUBLISH=success PART=true ANSWER='{"only_fix":false,"reason":"It adds a page."}')
 pushed; conflicts '[]' 5000 "${rest[@]}" COUNT=0
@@ -110,7 +133,7 @@ check "start: after a day it is too late" '[ "$(get follow)" = late ]'
 { review "$a" 07:00; review "$a" 07:30 "$part"; } | jq -s . > "$T/reviews"; start PUSHED=true SEEN="$b" NOW="$begin"
 check "start: there was a review of what came with a conflict: no second one" '[ "$(get follow) $(get part)" = "true used" ]'
 start PUSHED=true SEEN="$c" NOW="$begin"
-check "start: a newer push has its own run" '[ "$out" = run=false ] && grep -q "Newer commits" "$T/summary"'
+check "start: a newer push has its own run, or a conflict: merge.sh finds out" '[ "$(get follow) $(get run)" = "newer false" ]'
 { pr "$a"; pr "$a"; pr "$b"; } > "$T/pr"; start PUSHED=true SEEN="$b" NOW="$begin"
 check "start: GitHub still names the commit before the push: waited for" '[ "$(get follow)" = true ]'
 pr "$a" > "$T/pr"; start PUSHED=true SEEN="$a" NOW="$begin"
@@ -153,6 +176,12 @@ label 08:00 | jq -s . > "$T/events"; pushes
 check "start: reviewed, then the label with a conflict: what came since the review is looked at, no second review" '[ "$(get follow) $(get run) $(get state | jq -r "[.for, .head] | join(\" \")")" = "true false conflict $a" ]'
 { label 06:00; echo '{"event":"ready_for_review","actor":{"login":"someone"},"created_at":"2027-01-15T08:00:00Z"}'; } | jq -s . > "$T/events"; pushes
 check "start: the same if it became ready again with the label" '[ "$(get follow)" = true ]'
+quiet; review "$a" 07:00 | jq -s . > "$T/reviews"; echo "<!-- claude-review-merge $(jq -nc --arg head "$c" '{state: "waiting", for: "checks", head: $head, checks: ["check"], tries: 1, until: 5}') -->" > "$T/comment"; said; pushes
+check "start: the merge waits, and nobody set the label again: attempts and deadline stay" '[ "$(get follow) $(get state | jq .tries)" = "late 1" ]'
+label 09:00 | jq -s . > "$T/events"; pushes
+check "start: the label was set again with a conflict: attempts and deadline start again, from the commit that waited" '[ "$(get follow) $(get state | jq -r "[.for, .head, .tries, (.checks | length)] | join(\" \")")" = "true conflict $c 0 0" ]'
+label 09:00 reader | jq -s . > "$T/events"; pushes
+check "start: not if it was set by someone without write access" '[ "$(get follow) $(get state | jq .tries)" = "late 1" ]'
 check "the token is never shown" '! grep -q writer "$T/comment" "$T/log" "$T/summary"'
 
 finish "merge follow"

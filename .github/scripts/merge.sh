@@ -40,7 +40,8 @@ listens() {
 # Only red checks count as attempts and have a deadline. $before are the ones that were red and have not been green since: a conflict in between keeps them, and stops the clock.
 hold() {
   listens || stop "$2"
-  local mark text red left
+  local mark text red left green open
+  green=$(grep '^green ' <<< "$state" | cut -d' ' -f2- | names)
   [ "$before" != '[]' ] || until=$(($(clock) + patience))
   if [ "$1" = checks ]; then
     [ "$before" = '[]' ] || tries=$((tries + 1))
@@ -48,11 +49,12 @@ hold() {
     [ "$(clock)" -lt "$until" ] || stop "$2"$'\n\n'"The time for a fix is over."
     red=$(grep -E '^(red|cancelled) ' <<< "$state" | cut -d' ' -f2- | names)
   else
-    red=$(grep '^green ' <<< "$state" | cut -d' ' -f2- | names | jq -c --argjson before "$before" '$before - .')
+    red=$(jq -c --argjson green "$green" '. - $green' <<< "$before")
   fi
+  open=$(jq -c --argjson green "$green" --argjson red "$red" '. - $green - $red' <<< "$must")
   left=$((until - $(clock)))
-  mark=$(jq -c --arg for "$1" --arg head "$want" --argjson tries "$tries" --argjson until "$until" --argjson left "$left" \
-    '{state: "waiting", for: $for, head: $head, checks: .[0:10], tries: $tries, until: $until} + if $for == "conflict" then {left: $left} else {} end' <<< "$red")
+  mark=$(jq -c --arg for "$1" --arg head "$want" --argjson tries "$tries" --argjson until "$until" --argjson left "$left" --argjson open "$open" \
+    '{state: "waiting", for: $for, head: $head, checks: .[0:10], tries: $tries, until: $until} + if $for == "conflict" then {left: $left} else {} end + if $open != [] then {open: $open[0:10]} else {} end' <<< "$red")
   text="Not merged yet: $2"$'\n\n'"The label \`$MERGE_LABEL\` still counts: "
   if [ "$1" = conflict ]; then
     text+="a push that resolves this is merged by itself once all checks are green. There is no deadline for it, and it does not count as an attempt. If the push does more than that, a small review looks at the rest first, once per pull request."
@@ -75,11 +77,27 @@ reviewed() {
 }
 # Reads the pull request into $pr and ends here if nothing is to be merged (any more).
 look() {
-  pr=$(gh api "$api/pulls/$PR") || return 1
+  local now
+  now=$(gh api "$api/pulls/$PR") || return 1
+  pr=$now
   [ "$(jq -r .state <<< "$pr")" = open ] || leave "The pull request is closed or merged already."
   labelled "$MERGE_LABEL" || leave "The label $MERGE_LABEL is not set; nothing is merged."
   [ "$(jq -r .draft <<< "$pr")" = false ] || leave "A draft is not merged. The label counts once it is ready for review."
   ! labelled "$LABEL" || leave "Another review is asked for; it decides about the merge."
+}
+# After a push GitHub needs a moment to find out whether there is a conflict.
+known() {
+  local from
+  from=$(clock)
+  while [ "$(jq -r .mergeable <<< "$pr")" = null ] && [ $(($(clock) - from)) -lt "$settle" ]; do sleep "$nap"; look || true; done
+}
+conflict() { hold conflict "it has conflicts with the base branch."; }
+# newer: this run is not about the newest commit. That one has its own run, but not if it has a conflict: GitHub starts none then.
+# What the merge waits for stays as it was, so the next run looks at all commits since.
+newer() {
+  known
+  if [ "$(jq -r .mergeable <<< "$pr")" = false ]; then want=$(jq -r .head <<< "$STATE"); conflict; fi
+  leave "Newer commits were pushed. Their own run decides."
 }
 labelled() { jq -e --arg l "$1" 'any(.labels[]; .name == $l)' <<< "$pr" > /dev/null; }
 # The merge and the update of the branch use FIXER. Prints GitHub's answer.
@@ -94,23 +112,26 @@ refused() {
 
 look || { sleep "$nap"; look; } || { echo "::error title=claude-review::The pull request could not be read."; exit 1; }
 
-tries=0 before='[]' until=$(($(clock) + patience))
+# $must are the checks that have to run and be green: $before, and what turned red without counting as an attempt, as nobody waited for it.
+tries=0 before='[]' must='[]' until=$(($(clock) + patience)) state=""
 # Empty, or `true` if the run follows a push and nothing but the model has looked at it.
 follow=""
 if [ -n "${FOLLOW:-}" ]; then
   [ "$FOLLOW" != late ] || stop "commits were pushed, but the time for a fix is over."
-  [ "$FOLLOW" = true ] || stop "commits were pushed, and it could not be read what the merge waits for."
+  [ "$FOLLOW" = true ] || [ "$FOLLOW" = newer ] || stop "commits were pushed, and it could not be read what the merge waits for."
   tries=$(jq .tries <<< "$STATE")
   # After a push during the merge, merge-gate.sh found out what was red.
-  before=$(jq -c --argjson red "${RED:-[]}" 'if .for == "push" then $red else .checks end' <<< "$STATE")
+  before=$(jq -c --argjson red "${RED:-[]}" 'if .for == "push" then .checks + $red | unique else .checks end' <<< "$STATE")
+  must=$(jq -c --argjson red "${RED:-[]}" '.checks + $red + (.open // []) | unique' <<< "$STATE")
   until=$(jq --argjson now "$(clock)" --argjson patience "$patience" 'if .for == "conflict" then $now + (.left | numbers // $patience) else .until end' <<< "$STATE")
+  [ "$FOLLOW" != newer ] || newer
 fi
 if [ -n "${FOLLOW:-}" ] && [ "${REVIEW:-skipped}" = skipped ]; then
   follow=true
   since=$(clock)
   # GitHub may still name the commit before the push for a moment.
   while [ "$(jq -r .head.sha <<< "$pr")" != "$HEAD" ]; do
-    [ $(($(clock) - since)) -lt "$settle" ] || leave "Newer commits were pushed. Their own run decides."
+    [ $(($(clock) - since)) -lt "$settle" ] || newer
     sleep "$nap"
     look || true
   done
@@ -131,9 +152,7 @@ fi
 
 list() { grep -E "^($1) " <<< "$state" | cut -d' ' -f2- | head -n 10 | sed 's/^/- /' | clean; }
 
-conflict() { hold conflict "it has conflicts with the base branch."; }
-
-updates=0 last="" state=""
+updates=0 last=""
 since=$(clock) busy=$(clock)
 end=$(($(clock) + wait))
 while [ "$(clock)" -lt "$end" ]; do
@@ -143,6 +162,7 @@ while [ "$(clock)" -lt "$end" ]; do
   if [ "$head" != "$want" ]; then
     if [ $(($(clock) - since)) -lt "$settle" ]; then sleep "$nap"; continue; fi
     # GitHub starts no run for a push while there is a conflict.
+    known
     [ "$(jq -r .mergeable <<< "$pr")" != false ] || conflict
     # What the merge waits for stays as it was, so the run of the newer push looks at all commits since.
     [ -z "$follow" ] || leave "Newer commits were pushed. Their own run decides."
@@ -179,7 +199,7 @@ while [ "$(clock)" -lt "$end" ]; do
   if [ $(($(clock) - busy)) -lt "$settle" ]; then sleep "$nap"; continue; fi
   ! grep -qE '^(red|cancelled) ' <<< "$state" || hold checks "these checks are red on ${want:0:7}:"$'\n'"$(list 'red|cancelled')"
   # Green because it did not run is not fixed.
-  gone=$(grep '^green ' <<< "$state" | cut -d' ' -f2- | names | jq -r --argjson before "$before" '$before - . | .[] | "- " + .' | clean)
+  gone=$(grep '^green ' <<< "$state" | cut -d' ' -f2- | names | jq -r --argjson must "$must" '$must - . | .[] | "- " + .' | clean)
   [ -z "$gone" ] || stop "these checks were red before and did not run on ${want:0:7}:"$'\n'"$gone"
 
   if answer=$(write -X PUT "$api/pulls/$PR/merge" -f sha="$want" -f merge_method=merge); then
