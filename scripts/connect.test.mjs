@@ -20,6 +20,7 @@ child.spawnSync = (command, args, { input } = {}) => {
   if (command !== "gh") return { status: 1, stdout: "", stderr: "" };
   appendFileSync(process.env.STUB + "/calls", JSON.stringify({ line, input }) + "\\n");
   const found = answers.find(([part]) => line.includes(part));
+  if (found?.[1]?.err) return { status: 1, stdout: "", stderr: found[1].err };
   return found?.[1] === null ? { status: 1, stdout: "", stderr: "gh: Not Found (HTTP 404)" } : { status: 0, stdout: found?.[1] ?? "", stderr: "" };
 };
 syncBuiltinESMExports();
@@ -110,6 +111,15 @@ test("open pull requests that are done already are let through, others are named
 test("off takes the lock away before the review is off", () => {
   const { calls } = run(["off", "o/r"], [["rulesets?", lines({ id: 5, name: "claude-review" })]]);
   assert(calls.findIndex(({ line }) => line.includes("-X DELETE repos/o/r/rulesets/5")) < calls.findIndex(({ line }) => line.startsWith("workflow disable")));
+});
+
+const noRulesets = ["rulesets?", { err: "gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)" }];
+
+test("a plan without rulesets: on says that nothing is locked, off switches the review off", () => {
+  const locking = on(print(), noRulesets);
+  assert.match(locking.out, /not locked, as its plan/);
+  assert(!locking.call("-X POST repos/o/r/rulesets") && !locking.call("pulls?"));
+  assert(run(["off", "o/r"], [noRulesets]).call("workflow disable"));
 });
 
 test("pass lets the newest commit through", () => {

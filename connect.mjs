@@ -99,8 +99,15 @@ function setTokens(repo) {
   return missing;
 }
 
-const list = (path, jq) => gh(["api", "--paginate", path, "--jq", jq]).split("\n").filter(Boolean).map((line) => JSON.parse(line));
-const ruleset = (repo) => list(`repos/${repo}/rulesets?includes_parents=false`, ".[] | {id, name}").find(({ name }) => name === RULESET)?.id;
+const parsed = (out) => out.split("\n").filter(Boolean).map((line) => JSON.parse(line));
+const list = (path, jq) => parsed(gh(["api", "--paginate", path, "--jq", jq]));
+// The id of the ruleset, undefined if there is none, null if the plan of the repository has no rulesets. Any other 403 ends the program: the lock may be there.
+function ruleset(repo) {
+  const r = run("gh", ["api", "--paginate", `repos/${repo}/rulesets?includes_parents=false`, "--jq", ".[] | {id, name}"]);
+  if (r.ok) return parsed(r.out).find(({ name }) => name === RULESET)?.id;
+  if (/Upgrade to GitHub .*\(HTTP 403\)/.test(r.err)) return null;
+  die(`The rulesets of ${repo} could not be read: ${r.err}`);
+}
 
 // What the lock needs of a claude-review.yml: runs for pull requests that open and for pushes, and the right to set the status.
 const lockable = (text) => text
@@ -123,6 +130,7 @@ function lock(repo, base) {
     rules: [{ type: "required_status_checks", parameters: { strict_required_status_checks_policy: false, required_status_checks: [{ context: GATE }] } }],
   });
   const id = ruleset(repo);
+  if (id === null) return console.log(`${repo}: not locked, as its plan on GitHub has no rulesets for it.`);
   gh(["api", "-X", id ? "PUT" : "POST", `repos/${repo}/rulesets${id ? `/${id}` : ""}`, "--input", "-"], rules);
   console.log(`${repo}: locked, GitHub merges into ${base} only what has "${GATE}".`);
   // Pull requests that were done before this have no status, and nothing would start for them any more.

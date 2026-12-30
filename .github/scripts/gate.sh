@@ -11,12 +11,17 @@ set -uo pipefail
 api="repos/$GITHUB_REPOSITORY"
 
 # Whether there is a review, and no other one was asked for since. One that failed leaves no review, so the pull request stays locked.
+# A review starts when its run takes the label off, not when the label is set: that may have been during the review before, which ends after it and does not answer it.
 reviewed() {
-  local last asked
+  local last events asked
   last=$(gh api --paginate "$api/pulls/$PR/reviews" \
     --jq '.[] | select(.user.login == "github-actions[bot]" and ((.body // "") | contains("<!-- claude-review -->"))) | .submitted_at') || return 1
-  asked=$(gh api --paginate "$api/issues/$PR/events?per_page=100" --jq ".[] | select(.event == \"labeled\" and .label.name == \"$LABEL\") | .created_at") || return 1
-  last=$(tail -n 1 <<< "$last") asked=$(tail -n 1 <<< "$asked")
+  events=$(gh api --paginate "$api/issues/$PR/events?per_page=100" --jq ".[] | select(.label.name == \"$LABEL\") | \"\(.event) \(.created_at) \(.actor.login)\"") || return 1
+  # Still set, so its run is yet to come.
+  [[ "$(tail -n 1 <<< "$events")" != "labeled "* ]] || return 1
+  # Whoever else takes it off starts nothing.
+  asked=$(grep -E '^labeled |^unlabeled .* github-actions\[bot\]$' <<< "$events" | tail -n 1 | cut -d' ' -f2)
+  last=$(tail -n 1 <<< "$last")
   [ -n "$last" ] && [[ ! "$asked" > "$last" ]]
 }
 

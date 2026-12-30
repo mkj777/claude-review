@@ -445,25 +445,21 @@ jobs:
           export GH_CONFIG_DIR
           bash "$RUNNER_TEMP/scripts/fixer-push.sh"
 
-  # After a push to a pull request whose merge waits for a fix: whether the push only fixes that. No FIXER_TOKEN here.
-  judge:
+  # After a push to a pull request whose merge waits for a fix: what the push changed, and whether it is refused without asking the model.
+  # A job of its own, as it reads the checks: `judge` names its permissions, and a caller from before auto-merge does not grant that one.
+  compare:
     needs: start
     if: needs.start.outputs.follow == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      pull-requests: write
-      checks: read
-      statuses: read
+    timeout-minutes: 5
     outputs:
       refused: ${{ steps.gate.outputs.refused }}
       ask: ${{ steps.gate.outputs.ask }}
-      answer: ${{ steps.judge.outputs.structured_output }}
+      old: ${{ steps.gate.outputs.old }}
+      reason: ${{ steps.gate.outputs.reason }}
       red: ${{ steps.gate.outputs.red }}
       # Whether it had a conflict, and if so, whether there may still be a review of what the push does beyond that (true) or not (used).
       conflict: ${{ steps.gate.outputs.part }}
-      part: ${{ steps.gate.outputs.part == 'true' && steps.judge.outcome == 'success' && contains(steps.judge.outputs.structured_output, '"only_fix":false') }}
     steps:
       # The scripts of this workflow, from the same commit as the workflow itself.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -481,7 +477,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # Before the model, so nothing it reads can change this.
       - id: gate
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -491,8 +486,44 @@ jobs:
           BASE: ${{ github.event.pull_request.base.ref }}
         run: bash "$RUNNER_TEMP/scripts/merge-gate.sh" >> "$GITHUB_OUTPUT"
 
+  # Whether the push only fixes what the merge waits for. No FIXER_TOKEN here.
+  judge:
+    needs: [start, compare]
+    if: needs.compare.outputs.ask == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
+    outputs:
+      answer: ${{ steps.judge.outputs.structured_output }}
+      part: ${{ needs.compare.outputs.conflict == 'true' && steps.judge.outcome == 'success' && contains(steps.judge.outputs.structured_output, '"only_fix":false') }}
+    steps:
+      # The scripts of this workflow, from the same commit as the workflow itself.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .shared
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - run: mv .shared/.github/scripts "$RUNNER_TEMP/scripts"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.start.outputs.head }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - id: part
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          STATE: ${{ needs.start.outputs.state }}
+          HEAD: ${{ needs.start.outputs.head }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+        run: bash "$RUNNER_TEMP/scripts/review-range.sh" >> "$GITHUB_OUTPUT"
+
       - id: judge
-        if: steps.gate.outputs.ask == 'true'
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         timeout-minutes: 15
         with:
@@ -500,12 +531,12 @@ jobs:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           include_fix_links: "false"
           prompt: |
-            The owner of pull request ${{ github.repository }}#${{ github.event.pull_request.number }} wants it merged as it was at commit ${{ steps.gate.outputs.old }}. That failed. Why, with names from outside, as a JSON string: ${{ toJSON(steps.gate.outputs.reason) }}
+            The owner of pull request ${{ github.repository }}#${{ github.event.pull_request.number }} wants it merged as it was at commit ${{ needs.compare.outputs.old }}. That failed. Why, with names from outside, as a JSON string: ${{ toJSON(needs.compare.outputs.reason) }}
 
             Commits were pushed since. Decide whether they only fix that. If you say so, they are merged and nobody looks at them before. If they do more, or you are not sure, somebody looks at them, which costs little.
 
-            1. See what was changed by hand: `git diff ${{ steps.gate.outputs.tree }} ${{ needs.start.outputs.head }}`. What came from the base branch is not in it. Where both sides had changed the same lines, the old side of this diff has conflict markers, and the new side is how they were resolved.
-            2. See what the pull request itself is about: `git diff ${{ github.event.pull_request.base.sha }}...${{ steps.gate.outputs.old }}`. Read the code around a change before judging it.
+            1. See what was changed by hand: `git diff ${{ steps.part.outputs.range }}`. What came from the base branch is not in it. Where both sides had changed the same lines, the old side of this diff has conflict markers, and the new side is how they were resolved.
+            2. See what the pull request itself is about: `git diff ${{ github.event.pull_request.base.sha }}...${{ needs.compare.outputs.old }}`. Read the code around a change before judging it.
 
             `only_fix` is true only if all of this holds:
             - Every change is needed to make these checks pass or to resolve the conflict, or follows directly from that, such as formatting or a generated file.
@@ -525,7 +556,7 @@ jobs:
 
   # Runs after a cancelled review too: the label must not stay, or a run that waits for this one would merge without it.
   merge:
-    needs: [start, review, publish, push, judge]
+    needs: [start, review, publish, push, compare, judge]
     if: >-
       always() && (needs.start.outputs.run == 'true' || needs.start.outputs.merge == 'true' || needs.start.outputs.reason != ''
       || needs.start.outputs.follow != '' || github.event.action == 'synchronize' && needs.start.result == 'failure')
@@ -568,12 +599,13 @@ jobs:
           WORKFLOW_REF: ${{ github.workflow_ref }}
           FOLLOW: ${{ needs.start.result == 'failure' && github.event.action == 'synchronize' && 'failed' || needs.start.outputs.follow }}
           STATE: ${{ needs.start.outputs.state }}
-          JUDGE: ${{ needs.judge.result }}
-          REFUSED: ${{ needs.judge.outputs.refused }}
-          ASK: ${{ needs.judge.outputs.ask }}
+          # Without a question for the model, `judge` is skipped, and `compare` alone has decided.
+          JUDGE: ${{ needs.compare.result == 'success' && needs.compare.outputs.ask != 'true' && 'success' || needs.judge.result }}
+          REFUSED: ${{ needs.compare.outputs.refused }}
+          ASK: ${{ needs.compare.outputs.ask }}
           ANSWER: ${{ needs.judge.outputs.answer }}
-          RED: ${{ needs.judge.outputs.red }}
-          PART: ${{ needs.judge.outputs.conflict }}
+          RED: ${{ needs.compare.outputs.red }}
+          PART: ${{ needs.compare.outputs.conflict }}
         run: bash .shared/.github/scripts/merge.sh
       - name: Cancelled while waiting
         if: cancelled()

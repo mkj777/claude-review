@@ -46,11 +46,12 @@ GATE="review / settled" DONE="Review and fixer are done"
 # mark STATE COMMIT TEXT: sets it.
 mark() {
   local answer nap
-  for nap in 5 15 0; do
+  # The last wait is for a rate limit, which GitHub also answers with 403.
+  for nap in 5 15 60 0; do
     if answer=$(gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$2" -f state="$1" -f context="$GATE" -f description="$3" \
       -f target_url="${GITHUB_SERVER_URL:-https://github.com}/$GITHUB_REPOSITORY/actions/runs/${GITHUB_RUN_ID:-}" 2>&1); then echo "$GATE is $1 on $2: $3"; return 0; fi
     # A repository whose claude-review.yml is from before the lock. There the status is not required.
-    if grep -q 'HTTP 403' <<< "$answer"; then echo "$GATE was not set: claude-review.yml does not grant \`statuses: write\`."; return 0; fi
+    if grep -q 'Resource not accessible by integration' <<< "$answer"; then echo "$GATE was not set: claude-review.yml does not grant \`statuses: write\`."; return 0; fi
     sleep "$nap"
   done
   echo "::error title=claude-review::The status $GATE could not be set to $1 on $2: $(grep -o 'gh: .*' <<< "$answer" | head -n 1)"
