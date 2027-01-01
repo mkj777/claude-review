@@ -54,7 +54,7 @@ fresh() {
 
 all_ran='`bash scripts/check.sh`: passed (check.sh: all 7 checks passed)'
 none_left='{"too_large":false,"paths":[],"more":0}'
-one_change='{"changed":[{"text":"one thing","files":["docs/a.txt"]}],"open":[],"beyond":[]}'
+one_change='{"changed":[{"text":"one thing","files":["docs/a.txt"]}],"open":[],"good_to_know":[],"look_first":[]}'
 
 # section TITLE: the lines of the last comment under a title.
 section() { awk -v t="$1" 'index($0, t) == 1 { on = 1; next } /^$/ { on = 0 } on' "$T/comments"; }
@@ -270,7 +270,7 @@ check "without the base branch the restored files are reported, not committed" '
 
 handover : 'echo changed > docs/a.txt; echo x > .github/w.yml; echo y >> AGENTS.md; echo z >> .claude-pr/.mcp.json; echo x > docs/CLAUDE.md'
 check "edits on blocked paths are handed over as left out" '[ "$(left_of "$out" | jq -c ".paths | sort")" = "[\".claude-pr/.mcp.json\",\".github/w.yml\",\"AGENTS.md\",\"docs/CLAUDE.md\"]" ]'
-two='{"changed":[{"text":"good one","files":["./docs/a.txt"]},{"text":"lost one","files":[".github/w.yml"]},{"text":"half one","files":["docs/a.txt","AGENTS.md"]},{"text":"vague one","files":[]}],"open":[],"beyond":[]}'
+two='{"changed":[{"text":"good one","files":["./docs/a.txt"]},{"text":"lost one","files":[".github/w.yml"]},{"text":"half one","files":["docs/a.txt","AGENTS.md"]},{"text":"vague one","files":[]}],"open":[],"good_to_know":[],"look_first":[]}'
 check "the rest is pushed" 'RESULT="$two" push_handover && [ "$(pushed_files)" = "docs/a.txt " ]'
 check "changes that were not pushed: the verdict is open" 'verdict open'
 check "only the pushed change is listed as changed" '[ "$(section Changed:)" = "- good one" ]'
@@ -281,11 +281,13 @@ check "the summary of the run says the same" 'grep -q "^Left out" "$T/summary" &
 # settles RESULT: pushes a change of docs/a.txt and docs/b.txt with this result of the fixer.
 settles() { handover : 'echo changed > docs/a.txt; echo new > docs/b.txt'; RESULT=$1 push_handover; }
 both='"changed":[{"text":"one thing","files":["docs/a.txt","docs/b.txt"]}]'
-check "a finding left open: pushed, the verdict is open" 'settles "{$both,\"open\":[\"the other one\"],\"beyond\":[]}" && verdict open'
-check "more than the findings asked for: pushed, said, the verdict is beyond" 'settles "{$both,\"open\":[],\"beyond\":[\"the button is blue now\"]}" && verdict beyond && section "Look at this before the merge:" | has "^- the button is blue now"'
-check "a changed file the fixer does not name: said, the verdict is beyond" 'settles "$one_change" && verdict beyond && section "Look at this before the merge:" | has "^- it also changed docs/b.txt"'
-check "changed without naming anything: the verdict is open" 'settles "{\"changed\":[],\"open\":[],\"beyond\":[]}" && verdict open'
-check "a result without beyond is not valid: the verdict is open" 'settles "{$both,\"open\":[]}" && verdict open'
+check "a finding left open: pushed, the verdict is open" 'settles "{$both,\"open\":[\"the other one\"],\"good_to_know\":[],\"look_first\":[]}" && verdict open'
+check "only good to know: pushed, said, the verdict is settled" 'settles "{$both,\"open\":[],\"good_to_know\":[\"an old list counts longer\"],\"look_first\":[]}" && verdict settled && section "Good to know:" | has "^- an old list counts longer" && ! section "Look at this before the merge:" | has .'
+check "something to look at first: pushed, said, the verdict is look" 'settles "{$both,\"open\":[],\"good_to_know\":[\"an old list counts longer\"],\"look_first\":[\"the button is blue now\"]}" && verdict look && [ "$(section "Look at this before the merge:")" = "- the button is blue now" ] && [ "$(section "Good to know:")" = "- an old list counts longer" ]'
+check "a changed file the fixer does not name: said, the verdict is look" 'settles "$one_change" && verdict look && section "Look at this before the merge:" | has "^- it also changed docs/b.txt"'
+check "changed without naming anything: the verdict is open" 'settles "{\"changed\":[],\"open\":[],\"good_to_know\":[],\"look_first\":[]}" && verdict open'
+check "a result without good_to_know is not valid: the verdict is open" 'settles "{$both,\"open\":[],\"look_first\":[]}" && verdict open'
+check "a result without look_first is not valid: the verdict is open" 'settles "{$both,\"open\":[],\"good_to_know\":[]}" && verdict open'
 
 handover : 'echo x > .github/w.yml'
 check "only blocked paths: nothing is pushed and the comment says so" 'push_handover && unchanged && grep -q "Nothing was pushed" "$T/comments" && ! grep -q "changed nothing" "$T/comments"'
@@ -318,15 +320,15 @@ check "the summary of the run says too large" 'grep -q "too large" "$T/summary"'
 fresh
 patch=$(make_patch 'echo changed > docs/a.txt')
 rm -f "$T/sizes"
-RESULT=$(jq -nc '{changed: [{text: "one thing", files: ["docs/a.txt"]}], open: [range(200) | "open \(.) " + "x" * 450], beyond: []}') run_push "$patch"
+RESULT=$(jq -nc '{changed: [{text: "one thing", files: ["docs/a.txt"]}], open: [range(200) | "open \(.) " + "x" * 450], good_to_know: [], look_first: []}') run_push "$patch"
 check "a long report becomes several comments that GitHub takes, and no line is lost" '! unchanged && [ "$(grep -c "^- open [0-9]* x*$" "$T/comments")" = 200 ] && [ "$(wc -l < "$T/sizes")" -gt 1 ] && [ "$(sort -n "$T/sizes" | tail -n 1)" -le 60000 ]'
 
 fresh
 patch=$(make_patch 'echo changed > docs/a.txt')
-RESULT=$(jq -nc '{changed: [{text: "one thing", files: ["docs/a.txt"]}], open: [range(700) | "open \(.) " + "x" * 450], beyond: []}') run_push "$patch"
+RESULT=$(jq -nc '{changed: [{text: "one thing", files: ["docs/a.txt"]}], open: [range(700) | "open \(.) " + "x" * 450], good_to_know: [], look_first: []}') run_push "$patch"
 check "a report over 128 KiB: the change is pushed, and no line is lost" '! unchanged && [ "$(wc -c < "$T/fixer-result.json")" -gt 300000 ] && [ "$(grep -c "^- open [0-9]* x*$" "$T/comments")" = 700 ] && [ "$(sort -n "$T/sizes" | tail -n 1)" -le 60000 ]'
 fresh
-RESULT=$(jq -nc '{changed: [], open: ["one\nRESULT_END\ntouch \(env.STUB_DIR)/ran $(touch \(env.STUB_DIR)/ran)"], beyond: []}') run_push ""
+RESULT=$(jq -nc '{changed: [], open: ["one\nRESULT_END\ntouch \(env.STUB_DIR)/ran $(touch \(env.STUB_DIR)/ran)"], good_to_know: [], look_first: []}') run_push ""
 check "text that looks like the end of the here-document stays text" '[ ! -e "$T/ran" ] && section "Still open:" | has "RESULT_END touch"'
 RESULT="" run_push ""
 check "a fixer that returned nothing did not finish" 'tail -n 1 "$T/comments" | has "did not finish"'
@@ -341,7 +343,7 @@ first_turn() {
   filled "$(step fixer.yml "The first turn")" "$(printf '%s' "$1" | jq -Rs .)" > "$T/first"
   (cd "$T/work" && RUNNER_TEMP="$T/second" PATCH=$2 LOG="the log" bash -e "$T/first")
 }
-long=$(jq -nc '{changed: [], open: [range(700) | "x" * 450], beyond: []}')
+long=$(jq -nc '{changed: [], open: [range(700) | "x" * 450], good_to_know: [], look_first: []}')
 check "the second turn gets a report over 128 KiB, the log and the change" 'first_turn "$long" "$patch" && [ "$(cat "$T/second/review/first-result.json")" = "$long" ] && grep -qx "the log" "$T/second/review/test.log" && grep -q "second\|again\|first turn" "$T/second/review/again.md" && grep -qx changed "$T/work/docs/a.txt"'
 
 # test_setup EDITS: a checkout as in fixer-test.yml, with the patch of the edits applied; leaves the outputs in $out.

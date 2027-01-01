@@ -71,7 +71,7 @@ reviewed() {
   elif [ "${COUNT:-}" = 0 ]; then want=$HEAD
   elif [ "${HAS_FIXER:-}" != true ]; then stop "the review has findings, and there is no fixer here."
   elif [ "${PUSH:-}" = success ] && [ -n "${PUSHED:-}" ] && [ "${VERDICT:-}" = settled ]; then want=$PUSHED
-  elif [ "${PUSH:-}" = success ] && [ -n "${PUSHED:-}" ] && [ "${VERDICT:-}" = beyond ]; then stop "there is something to look at first. The comment of the fixer names it under \"Look at this before the merge\"."
+  elif [ "${PUSH:-}" = success ] && [ -n "${PUSHED:-}" ] && [ "${VERDICT:-}" = look ]; then stop "there is something to look at first. The comment of the fixer names it under \"Look at this before the merge\"."
   else stop "findings of the review are open."
   fi
 }

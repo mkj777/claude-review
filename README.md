@@ -6,7 +6,7 @@ Review, Fixer und Auto-Merge für Pull Requests, an einer Stelle für alle meine
 
 1. Du drückst „Ready for review“, und Opus 5.6 prüft den PR genau einmal, vorher nicht. Einen kleinen PR liest ein Claude allein. Einen größeren teilt es auf bis zu drei Agenten auf, die gleichzeitig lesen und Funde am Code nachprüfen. Wie viele es sein dürfen, [stellst du ein](#wie-groß-ein-review-wird). Das Review kommentiert nur.
 2. Gibt es Funde, geht Sonnet 5.6 sie genau einmal an. Die Änderungen werden getestet, bevor sie im PR landen. Schlagen die Tests fehl, gibt es einen zweiten Versuch, danach bleibt der PR, wie er war.
-3. Ein Kommentar sagt, was geändert wurde und was offen ist.
+3. Ein Kommentar sagt, was geändert wurde und was offen ist, dazu Nebenwirkungen unter „Good to know“ und, selten, was du dir [vor dem Merge ansehen](#was-der-fixer-dir-vorher-zeigt) solltest.
 4. Trägt der PR das Label `auto-merge`, wird er danach gemerged. Ohne das Label merged ihn niemand.
 
 Es gibt keine Obergrenze für Funde oder Arbeitsschritte. Nur wenn ein Lauf hängt, ist nach einer Stunde Schluss.
@@ -39,11 +39,24 @@ Ist der PR hinter `main` und das Repo verlangt den neuesten Stand, wird `main` v
 
 Ist ein Check rot oder gibt es einen Konflikt, wartet der Merge auf eine Korrektur, siehe [unten](#wenn-ein-check-rot-ist-oder-es-einen-konflikt-gibt). Ein Konflikt allein nimmt dem PR das Label nicht.
 
-**Nicht** gemerged wird, wenn ein Fund offen bleibt, der Fixer etwas nennt, das du dir vorher ansehen solltest, das Review ausfällt oder jemand etwas anderes als eine Korrektur dazwischen gepusht hat. Dann geht das Label ab, und ein Kommentar sagt, warum. Setzt du es danach noch einmal, gilt der PR so, wie er ist: Es wird nur noch auf grüne Checks gewartet. Fehlt ihm noch ein Review, kommt das zuerst.
+**Nicht** gemerged wird, wenn ein Fund offen bleibt, der Fixer etwas nennt, das du dir [vorher ansehen](#was-der-fixer-dir-vorher-zeigt) solltest, das Review ausfällt oder jemand etwas anderes als eine Korrektur dazwischen gepusht hat. Dann geht das Label ab, und ein Kommentar sagt, warum. Setzt du es danach noch einmal, gilt der PR so, wie er ist: Es wird nur noch auf grüne Checks gewartet. Fehlt ihm noch ein Review, kommt das zuerst.
 
 Entschieden wird erst, wenn auf dem Commit eine Minute lang kein Check mehr läuft. Bricht ein neuer CI-Lauf den alten ab, wartet der Merge also auf den neuen.
 
 Label wegnehmen hält den Merge an, solange er wartet.
+
+### Was der Fixer dir vorher zeigt
+
+Was der Fixer über die Funde hinaus ändert, steht in seinem Kommentar in einer von zwei Listen:
+
+- **„Good to know“** hält nichts auf: Nebenwirkungen, Randfälle, technische Notizen. Im Zweifel steht ein Punkt hier.
+- **„Look at this before the merge“** stoppt `auto-merge`. Dort steht nur etwas, wenn
+  - Aussehen, Texte oder Bedienung deutlich anders sind als im PR,
+  - eine festgehaltene Entscheidung umgeworfen wird oder eine Funktion wegfällt,
+  - es um Daten, Geld oder Rechte geht,
+  - der Umbau viel größer ist als der Fund, denn danach prüft kein Review mehr,
+  - nur du die Frage beantworten kannst oder
+  - der Fixer eine Datei geändert hat, die er nicht nennt.
 
 ### Wenn ein Check rot ist oder es einen Konflikt gibt
 
