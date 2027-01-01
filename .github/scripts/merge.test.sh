@@ -17,7 +17,7 @@ fresh; pr "$b" > "$T/pr"; merge "${fixed[@]}"
 check "findings settled by the fixer: merged at the commit it pushed" 'merged "$b"'
 fresh; pr "$b" > "$T/pr"; merge "${fixed[@]}" VERDICT=open
 check "a finding is left open: not merged" 'untouched && stopped "findings of the review are open"'
-fresh; pr "$b" > "$T/pr"; merge "${fixed[@]}" VERDICT=beyond
+fresh; pr "$b" > "$T/pr"; merge "${fixed[@]}" VERDICT=look
 check "the fixer names something to look at first: not merged" 'untouched && stopped "something to look at first" && stopped "Look at this before the merge"'
 fresh; pr "$b" > "$T/pr"; merge "${fixed[@]}" VERDICT=
 check "no verdict: not merged" 'untouched && stopped "findings of the review are open"'

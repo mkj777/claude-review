@@ -18,7 +18,7 @@ for review in failure cancelled skipped; do
   renew; merge REVIEW=$review PUBLISH=skipped COUNT=
   check "the review ended as $review: the label still goes off" 'untouched && stopped "the review did not run through"'
 done
-for verdict in open beyond; do
+for verdict in open look; do
   renew; pr "$b" > "$T/pr"; merge "${fixed[@]}" VERDICT=$verdict
   check "the fixer ended as $verdict: the label still goes off" 'untouched && stopped "Not merged: "'
 done
